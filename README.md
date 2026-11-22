@@ -34,7 +34,11 @@ Bus-Gerät zeigt, was gerade passiert: „Läuft“ (Attribut Fortschritt, z. B.
 nicht einrichtbar“ (es hat sich etwas gemeldet, das HA nicht einrichten
 kann: ein in HA ignoriertes Modul, ein fremdes Modbus-Gerät oder eine
 unvollständige Antwort); das Ergebnis steht im Attribut „Ergebnis“ und
-zusätzlich in einer Benachrichtigung.
+zusätzlich in einer Benachrichtigung. „Neues Modul gefunden“ wechselt auf
+**Erledigt**, sobald die Rückfrage erledigt ist (eingerichtet, ersetzt oder
+ignoriert; das Ergebnis nennt die IDs), spätestens nach 30 Minuten auf
+**Bereit** – das ist auch der Zustand vor der ersten Suche. Die
+Benachrichtigung verschwindet dabei.
 
 Gefundene Module erscheinen unter Einstellungen → Geräte & Dienste als
 „Gefunden“ und werden erst nach **Rückfrage** eingerichtet:
@@ -45,6 +49,9 @@ Gefundene Module erscheinen unter Einstellungen → Geräte & Dienste als
   (Schalt- und Rollladenmodule 1–19, Zähler 21–29). Vor dem Schreiben
   prüft die Integration, dass am Bus niemand unter der neuen ID antwortet;
   danach, dass das Modul unter ihr antwortet.
+- Antwortet gerade ein Modul derselben Art nicht, fragt HA zuerst
+  „Ersatz für ein ausgefallenes Modul“ oder „Neues Modul: ID vergeben“ –
+  siehe [Modul tauschen](#modul-tauschen).
 
 **Vergabe der IDs:** 1–19 für Schalt- und Rollladenmodule (A-Nummer =
 ID, `HBWMB_A01` …), 21–29 für Zähler (`HBWMB_S01` = ID 21 …). Die ID 0 ist
@@ -74,8 +81,8 @@ Aufgebaut wie die bisherigen HM485-Geräte:
 
 | Gerät | Geräte-Informationen | Entitäten |
 |---|---|---|
-| Modul, Name `HBWMB_A03` (A + Modbus-ID) | „HBW-MB-Sw (12 Kanäle) von HM485MB“, Firmware-Version | Diagnose: Laufzeit, CRC-Fehler; ab Firmware v1.08 zusätzlich Neustart-Grund, Watchdog-Neustarts, Starts, Betriebsspannung; ab v1.11 Busfehlerquote, verlorene Anfragen/Antworten |
-| je Kanal, Name `HBWMB_A03 Kanal n` | „HBWMB_A03 von HM485MB“, verbunden über das Modul | Schalter. `switch.toggle` schaltet im Modul selbst um. Attribut `timer_remaining`: Restzeit des Ausschalt-Timers in s |
+| Modul, Name `HBWMB_A03` (A + Modbus-ID) | „HBW-MB-Sw (12 Kanäle) von HM485MB“, Firmware-Version | Verbindung; Diagnose: Laufzeit, CRC-Fehler; ab Firmware v1.08 zusätzlich Neustart-Grund, Watchdog-Neustarts, Starts, Betriebsspannung; ab v1.11 Busfehlerquote, verlorene Anfragen/Antworten; ab v1.12 „Notbetrieb nach“ (Konfiguration) und „Notbetrieb ausgelöst“ |
+| je Kanal, Name `HBWMB_A03 Kanal n` | „HBWMB_A03 von HM485MB“, verbunden über das Modul | Schalter oder Licht (siehe Typ). `switch.toggle` schaltet im Modul selbst um. Attribut `timer_remaining`: Restzeit des Ausschalt-Timers in s. Konfiguration: Typ, Dauer ein (ab v1.10), Bei Ausfall (ab v1.12) |
 
 Die Kanalgeräte lassen sich wie gewohnt umbenennen, z. B. in
 „EG_AK_BL_Decke“.
@@ -109,6 +116,7 @@ Modul speichert:
 | Totzeit beim Anlauf | 0–5 s | Zeit ohne Bewegung nach Motorstart |
 | Endlagenzuschlag | 0–100 % | Nachlauf an den Endlagen, Standard 10 % |
 | Referenzfahrt nach Zwischenfahrten | 0–1000 | nach so vielen Fahrten ohne Endlage erst in eine Endlage, 0 = aus |
+| Bei Ausfall | Nichts / Auffahren / Zufahren | [Notbetrieb](#notbetrieb-ab-firmware-hbw-mb-sw-v112--hbw-mb-bl-v108), ab Firmware HBW-MB-Sw v1.12 / HBW-MB-Bl v1.08 |
 
 ### Typ je Kanal: Schalter oder Licht
 
