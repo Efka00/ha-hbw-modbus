@@ -55,6 +55,7 @@ from .discovery import (
     suggest_id,
 )
 from .entity import module_name
+from .move import async_move_gateway, bus_title, gateway_entries
 
 CONF_REPLACE = "replace_entry"
 
@@ -149,7 +150,7 @@ class HbwModbusConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def _create_bus(self, host: str, port: int) -> ConfigFlowResult:
         return self.async_create_entry(
-            title=f"HBW-Bus {host}" if port == DEFAULT_PORT else f"HBW-Bus {host}:{port}",
+            title=bus_title(host, port),
             data={CONF_HOST: host, CONF_PORT: port, CONF_KIND: KIND_BUS},
         )
 
@@ -159,6 +160,65 @@ class HbwModbusConfigFlow(ConfigFlow, domain=DOMAIN):
             title=title,
             data={CONF_HOST: host, CONF_PORT: port, CONF_DEVICE_ADDRESS: unit, CONF_KIND: kind},
         )
+
+    # ------------------------------------------------- Gateway umziehen
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Neue IP-Adresse oder neuer Port des Gateways – gilt für den Bus und alle
+        Module daran. Umgestellt wird erst, wenn unter der neuen Adresse ein
+        eingerichtetes Modul antwortet."""
+        entry = self._get_reconfigure_entry()
+        old = (entry.data[CONF_HOST], int(entry.data[CONF_PORT]))
+        units = sorted(known_units(self.hass, *old, False))
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            new = (user_input[CONF_HOST].strip(), int(user_input[CONF_PORT]))
+            if new == old:
+                return self.async_abort(reason="reconfigure_unchanged")
+            if gateway_entries(self.hass, *new):
+                errors["base"] = "gateway_configured"
+            else:
+                errors = await self._check_gateway(*new, units)
+            if not errors:
+                await async_move_gateway(self.hass, old, new)
+                return self.async_abort(reason="reconfigure_successful")
+        defaults = user_input or {CONF_HOST: old[0], CONF_PORT: old[1]}
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST, default=defaults[CONF_HOST]): str,
+                vol.Required(CONF_PORT, default=defaults[CONF_PORT]): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=1, max=65535, mode=selector.NumberSelectorMode.BOX)
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={"old": f"{old[0]}:{old[1]}", "modules": str(len(units))},
+        )
+
+    async def _check_gateway(self, host: str, port: int, units: list[int]) -> dict[str, str]:
+        """Antwortet unter der neuen Adresse eines der eingerichteten Module?
+        Ohne Module reicht es, dass das Gateway erreichbar ist."""
+        client = acquire_client(self.hass, host, port)
+        reachable = False
+        try:
+            for unit in units or [SERVICE_ID]:
+                try:
+                    await client.read_registers(unit, True, IR_INFO, 1, timeout=SEARCH_TIMEOUT, probe=True)
+                except ModbusConnectionError as err:
+                    # Zeitüberschreitung: Gateway da, Modul schweigt. Sonst nicht erreichbar.
+                    reachable |= isinstance(err.__cause__, TimeoutError)
+                    if not reachable:
+                        return {"base": "gateway_unreachable"}
+                    continue
+                except ModbusError:
+                    pass   # Fehlerantwort: es antwortet ein Modul
+                return {}
+        finally:
+            await release_client(self.hass, client)
+        return {} if not units else {"base": "no_module"}
 
     # ------------------------------------------------------------ gefunden
 

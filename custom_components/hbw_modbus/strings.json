@@ -60,6 +60,14 @@
         "data": {
           "replace_entry": "Failed module"
         }
+      },
+      "reconfigure": {
+        "title": "Change gateway address",
+        "description": "New IP address or port of the gateway (currently {old}). Applies to the bus and all {modules} modules on it. Entities, names, dashboards and automations stay as they are. The change is only made once a module answers at the new address.",
+        "data": {
+          "host": "IP address",
+          "port": "Port"
+        }
       }
     },
     "error": {
@@ -70,12 +78,17 @@
       "assign_failed": "The ID was written, but the module does not answer at the new ID.",
       "id_range": "Switch and blind modules use IDs 1–19, counters 21–29.",
       "firmware_older": "The firmware of the new module ({firmware}) is older than the old one ({old_firmware}). Flash the current firmware first.",
-      "restore_failed": "The new module did not take these settings: {registers}. The ID was not changed."
+      "restore_failed": "The new module did not take these settings: {registers}. The ID was not changed.",
+      "gateway_unreachable": "No gateway is reachable at this address.",
+      "no_module": "The gateway is reachable, but none of the modules answers. Is it connected to the right bus?",
+      "gateway_configured": "There are already entries for this address in HA."
     },
     "abort": {
       "already_configured": "This module is already configured.",
       "already_in_progress": "A confirmation for this module is already pending.",
-      "replaced": "{name} is replaced: the new module took over the settings and ID {unit} and will be polled again shortly."
+      "replaced": "{name} is replaced: the new module took over the settings and ID {unit} and will be polled again shortly.",
+      "reconfigure_successful": "The address has been changed. Bus and modules will be polled at the new address shortly.",
+      "reconfigure_unchanged": "The address is unchanged."
     }
   },
   "entity": {
@@ -178,6 +191,17 @@
       },
       "fail_count": {
         "name": "Emergency mode triggered"
+      },
+      "backup": {
+        "name": "Settings backup",
+        "state_attributes": {
+          "registers": {
+            "name": "Registers"
+          },
+          "firmware": {
+            "name": "Firmware"
+          }
+        }
       }
     },
     "number": {

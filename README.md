@@ -8,6 +8,29 @@ einen Waveshare RS485 TO ETH im Modus „Modbus TCP to RTU“.
 Jedes Modul wird ein eigenes Gerät in Home Assistant. Kein YAML, kein
 MQTT-Broker, keine weitere Software.
 
+**Was die Integration kann:**
+
+- Schaltmodule (Schalter oder Licht je Kanal, Timer, „Dauer ein“),
+  Rollladenmodule und Rollläden auf Schaltmodulen (Position, Einstellungen,
+  Einlernfahrt), S0-Zählermodule (Zählerstand und Leistung fürs
+  Energie-Dashboard)
+- Module am Bus suchen und einrichten, neuen Modulen eine ID vergeben
+- Notbetrieb: Module schalten selbst, wenn HA länger ausfällt
+- Modul tauschen mit allen Einstellungen, ohne Entitäten neu anzulegen
+- Überwachung von Gateway, Modulen und Busqualität mit Reparaturmeldungen
+  und einem Ereignis für Push-Nachrichten
+
+**Inhalt:** [Installation](#installation) ·
+[Module hinzufügen](#module-hinzufügen) ·
+[Schaltmodul](#schaltmodul-hbw-mb-sw) ·
+[Rollladenmodul](#rollladenmodul-hbw-mb-bl) ·
+[Notbetrieb](#notbetrieb-ab-firmware-hbw-mb-sw-v112--hbw-mb-bl-v108) ·
+[Zählermodul](#zählermodul-hbw-mb-s0) · [Betrieb](#betrieb) ·
+[Modul tauschen](#modul-tauschen) ·
+[Gateway-Adresse ändern](#gateway-adresse-ändern) ·
+[Ausfälle und Störungen](#ausfälle-und-störungen) ·
+[Änderungen](CHANGELOG.md)
+
 ## Installation
 
 Über den Marketplace (früher HACS): Marketplace → ⋮ → Benutzerdefinierte
@@ -136,8 +159,7 @@ Strom brauchen: Am Kanalgerät steht unter „Konfiguration“ der Schalter
 - Eingeschaltet geht der Kanal sofort an. Das Modul hält ihn selbst an,
   auch nach einem Stromausfall und unabhängig von Home Assistant.
 - Ausschalten, Umschalten und Timer auf diesem Kanal ignoriert die
-  Integration still (ab v0.12.1, vorher mit Fehlermeldung), der Kanal
-  bleibt an. So laufen Automationen, Szenen und Assist („alle Lichter im
+  Integration still, der Kanal bleibt an. So laufen Automationen, Szenen und Assist („alle Lichter im
   Raum aus“) ohne Fehler weiter, nur dieser Kanal bleibt an. Das Modul
   selbst würde einen Ausschaltbefehl ebenfalls ablehnen.
 - Wieder ausgeschaltet bleibt der Kanal zunächst an und lässt sich dann
@@ -146,8 +168,8 @@ Strom brauchen: Am Kanalgerät steht unter „Konfiguration“ der Schalter
 
 ### Einschalten mit Timer
 
-Wie `on-for-timer` in FHEM: Das Modul schaltet den Kanal nach der Zeit
-selbst wieder aus, auch ohne Verbindung zu Home Assistant.
+Das Modul schaltet den Kanal nach der Zeit selbst wieder aus, auch ohne
+Verbindung zu Home Assistant.
 
 ```yaml
 action: hbw_modbus.turn_on_for
@@ -293,6 +315,22 @@ Eintrag in HA bleibt derselbe, mit allen Entitäten, Namen und
 Automationen; Zählerstände schreibt HA ebenfalls zurück. Ist die Firmware
 des neuen Moduls älter als die des alten, schreibt HA nichts.
 
+Der Diagnosesensor **Sicherung der Einstellungen** am Modulgerät zeigt,
+wann sich zuletzt eine Einstellung im Modul geändert hat und die Sicherung
+nachgezogen wurde (Attribute: Anzahl der Register, Firmware). „Unbekannt“
+heißt: Es gibt noch keine vollständige Sicherung, etwa direkt nach dem
+Einrichten, bevor das Modul einmal ganz gelesen wurde.
+
+## Gateway-Adresse ändern
+
+Bekommt das Gateway eine andere IP-Adresse oder einen anderen Port:
+Einstellungen → Geräte & Dienste → HBW Modbus → beim Bus oder einem Modul
+⋮ → **Neu konfigurieren**. Die neue Adresse gilt für den Bus und alle
+Module an diesem Gateway. HA stellt erst um, wenn unter der neuen Adresse
+eines der eingerichteten Module antwortet; sonst bleibt alles beim Alten.
+Entitäts-IDs, Namen, Bereiche, Dashboards und Automationen bleiben
+erhalten, ebenso Zählerstände, Sicherung und CRC-Nullpunkt.
+
 ## Ausfälle und Störungen
 
 - Am Bus-Gerät zeigt der Sensor **Gateway**, ob das Gateway erreichbar ist:
@@ -331,8 +369,8 @@ des neuen Moduls älter als die des alten, schreibt HA nichts.
   Beide Verlustzähler beginnen beim Start von HA bei 0. Zeiten, in denen
   das Modul offline war oder neu gestartet ist, zählen nicht mit. Jeder
   Verlust steht außerdem als Info-Meldung im Log. Ein verlorener Befehl
-  wird seit v0.11.1 automatisch wiederholt; die Zähler zeigen, wie oft das
-  nötig war und auf welchem Weg es hakt.
+  wird automatisch wiederholt; die Zähler zeigen, wie oft das nötig war
+  und auf welchem Weg es hakt.
 - Zu jeder Meldung und Entwarnung feuert das Ereignis `hbw_modbus_alarm`
   mit `module`, `kind` (`offline`, `online`, `crc`, `crc_ok`,
   `gateway_offline`, `gateway_online`, `emergency`) und `message`. Eine Automation kann daraus eine Push-Nachricht machen:
@@ -357,3 +395,8 @@ uv run --no-project --python 3.14 --with-requirements requirements_test.txt pyte
 Die Tests laufen gegen ein nachgebautes Gateway mit Schalt-, Rollladen-
 und Zählermodulen. GitHub führt sie bei jedem Push aus, zusammen mit
 hassfest und der HACS-Prüfung.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE). Änderungen je Version stehen im
+[CHANGELOG](CHANGELOG.md).

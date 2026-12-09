@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -39,7 +40,7 @@ from .const import (
     NO_PULSE,
     RESET_CAUSES,
 )
-from .coordinator import HbwCoordinator, ModuleData
+from .coordinator import HbwCoordinator, ModuleData, firmware_str
 from .entity import HbwEntity
 
 
@@ -170,6 +171,7 @@ async def async_setup_entry(
         and (coordinator.info.has_bus_stats or not desc.needs_bus)
         and (coordinator.info.has_fail or not desc.needs_fail)
     ]
+    entities.append(HbwBackupSensor(coordinator))
     entities += [HbwTeachSensor(coordinator, n) for n in range(1, coordinator.blind_count + 1)]
     if coordinator.info.kind == KIND_S0:
         ppk = int(entry.options.get(CONF_PULSES_PER_KWH, DEFAULT_PULSES_PER_KWH))
@@ -196,6 +198,33 @@ class HbwSensor(HbwEntity, SensorEntity):
         fn = self.entity_description.attrs_fn
         return fn(self.coordinator.data) if fn else None
 
+
+class HbwBackupSensor(HbwEntity, SensorEntity):
+    """Stand der Sicherung für den Modultausch (backup.py): wann sich zuletzt
+    eine Einstellung im Modul geändert hat. Unbekannt, solange noch keine
+    vollständige Sicherung vorliegt."""
+
+    _attr_translation_key = "backup"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: HbwCoordinator) -> None:
+        super().__init__(coordinator, "backup")
+
+    @property
+    def native_value(self) -> datetime | None:
+        backup = self.coordinator.backup
+        return dt_util.parse_datetime(backup.get("changed", "")) if backup else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        backup = self.coordinator.backup
+        if not backup:
+            return {}
+        return {
+            "registers": len(backup.get("registers", {})),
+            "firmware": firmware_str(int(backup.get("firmware", 0))),
+        }
 
 
 class HbwEnergySensor(HbwEntity, SensorEntity):
