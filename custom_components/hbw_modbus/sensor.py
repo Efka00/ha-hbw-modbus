@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -48,6 +49,7 @@ class HbwSensorDescription(SensorEntityDescription):
     needs_diag: bool = False
     needs_bus: bool = False
     needs_fail: bool = False
+    attrs_fn: Callable[[ModuleData], dict[str, Any]] | None = None
 
 
 def _uptime(d: ModuleData) -> int:
@@ -77,7 +79,8 @@ DIAG_SENSORS: tuple[HbwSensorDescription, ...] = (
         translation_key="crc_errors",
         state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda d: d.info[5],
+        value_fn=lambda d: d.crc_errors if d.crc_errors is not None else d.info[5],
+        attrs_fn=lambda d: {"since": d.crc_since, "since_module_start": d.info[5]},
     ),
     HbwSensorDescription(
         key="reset_cause",
@@ -187,6 +190,11 @@ class HbwSensor(HbwEntity, SensorEntity):
     @property
     def native_value(self) -> int | float | str | None:
         return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        fn = self.entity_description.attrs_fn
+        return fn(self.coordinator.data) if fn else None
 
 
 

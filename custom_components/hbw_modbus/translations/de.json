@@ -84,7 +84,15 @@
         "name": "Laufzeit"
       },
       "crc_errors": {
-        "name": "CRC-Fehler"
+        "name": "CRC-Fehler",
+        "state_attributes": {
+          "since": {
+            "name": "Seit"
+          },
+          "since_module_start": {
+            "name": "Seit Start des Moduls"
+          }
+        }
       },
       "bus_error_rate": {
         "name": "Busfehlerquote"
@@ -213,6 +221,12 @@
       },
       "teach_abort": {
         "name": "Einlernfahrt abbrechen"
+      },
+      "crc_reset": {
+        "name": "CRC-Fehler zurücksetzen"
+      },
+      "crc_reset_all": {
+        "name": "CRC-Fehler aller Module zurücksetzen"
       }
     },
     "switch": {

@@ -12,6 +12,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from . import backup as bk
 from .blindcalc import POS_MAX, BlindCurve
@@ -150,6 +151,9 @@ class ModuleData:
     fail_off: int = 0
     fail_blind: list[int] = field(default_factory=list)
     fail_count: int | None = None
+    # CRC-Fehler seit dem Zurücksetzen in HA (Modul zählt ab seinem Start, IR5)
+    crc_errors: int | None = None
+    crc_since: str | None = None   # Zeitpunkt des Zurücksetzens (ISO), None = seit Modulstart
 
     @property
     def blind_moving(self) -> bool:
@@ -241,6 +245,9 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         # zuletzt gesehene Auslösungen (Starts des Moduls, Anzahl) im Speicher
         self._fail: dict[str, Any] | None = None
         self._fail_seen: list[int] | None = None
+        # Nullpunkt der CRC-Fehler: Zählerstand beim Zurücksetzen und Starts
+        # des Moduls (IR32) – startet das Modul neu, zählt es ohnehin ab 0
+        self._crc_base: dict[str, Any] | None = None
         self._setup_lock: int | None = None   # Rollladen-Kanäle beim Einrichten
         self._reload_scheduled = False
         # Rollladen-Einstellungen ändern sich nur über HA oder eine Einlernfahrt:
@@ -473,6 +480,42 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         self._fail["blind"][blind - 1] = value
         self._publish_fail()
 
+    # ------------------------------------------------------------ CRC-Fehler
+
+    @staticmethod
+    def _boots(data: ModuleData) -> int | None:
+        return data.diag[2] if data.diag else None
+
+    def _apply_crc(self, data: ModuleData) -> None:
+        """CRC-Fehler seit dem Zurücksetzen. Hat das Modul seitdem neu gestartet
+        (Starts anders oder Zähler kleiner), zählt es ohnehin ab 0."""
+        raw = data.info[5]
+        base = self._crc_base
+        if base is not None:
+            boots = self._boots(data)
+            restarted = (boots is not None and base.get("boots") is not None and boots != base["boots"]) or (
+                raw < base["value"]
+            )
+            if restarted and base["value"]:
+                base = self._crc_base = {"value": 0, "boots": boots, "since": base.get("since")}
+                self._save(10)
+        data.crc_errors = raw - (base["value"] if base else 0)
+        data.crc_since = base.get("since") if base else None
+
+    def async_reset_crc(self) -> None:
+        """CRC-Fehler in HA auf 0 setzen (der Zähler im Modul bleibt)."""
+        if self.data is None:
+            return
+        self._crc_base = {
+            "value": self.data.info[5],
+            "boots": self._boots(self.data),
+            "since": dt_util.utcnow().isoformat(),
+        }
+        self._save(1)
+        data = replace(self.data)
+        self._apply_crc(data)
+        self.async_set_updated_data(data)
+
     def _check_fail_count(self, data: ModuleData) -> None:
         """Hat der Notbetrieb seit der letzten Abfrage ausgelöst? Dann einmal
         das Ereignis hbw_modbus_alarm (kind emergency). Gemerkt wird
@@ -512,9 +555,16 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
             self.backup = stored["backup"]
         if stored and isinstance(stored.get("fail_seen"), list) and len(stored["fail_seen"]) == 2:
             self._fail_seen = [int(v) for v in stored["fail_seen"]]
+        if stored and isinstance(stored.get("crc_base"), dict):
+            self._crc_base = stored["crc_base"]
 
     def _stored(self) -> dict[str, Any]:
-        return {"counts": list(self.known_counts), "backup": self.backup, "fail_seen": self._fail_seen}
+        return {
+            "counts": list(self.known_counts),
+            "backup": self.backup,
+            "fail_seen": self._fail_seen,
+            "crc_base": self._crc_base,
+        }
 
     def _save(self, delay: float = 60) -> None:
         stored = self._stored()
@@ -688,6 +738,7 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         except ModbusError as err:
             raise UpdateFailed(str(err)) from err
         self.health.success(data.info[5])
+        self._apply_crc(data)
         data.bus_error_rate = self._bus_rate
         data.lost_requests = self.lost_requests
         data.lost_responses = self.lost_responses

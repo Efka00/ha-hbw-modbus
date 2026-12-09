@@ -311,6 +311,12 @@ des neuen Moduls älter als die des alten, schreibt HA nichts.
 - Steigt der CRC-Fehlerzähler eines Moduls innerhalb einer Stunde um mehr
   als **10**, erscheint „Busstörungen bei …“. Sie verschwindet nach einer
   ruhigen Stunde.
+- **CRC-Fehler zurücksetzen:** am Modulgerät der Knopf „CRC-Fehler
+  zurücksetzen“, am Bus-Gerät „CRC-Fehler aller Module zurücksetzen“. HA
+  merkt sich den Zählerstand als Nullpunkt (gespeichert, ohne Busverkehr);
+  der Sensor „CRC-Fehler“ zählt danach ab 0, Attribut „Seit“ nennt den
+  Zeitpunkt, „Seit Start des Moduls“ den Zähler im Modul. Startet das Modul
+  neu, zählt es ohnehin ab 0 – HA erkennt das am Startzähler.
 - Ab Firmware HBW-MB-Sw v1.11 (Bl v1.07, S0 v1.03) zählt das Modul die
   Rahmen am Bus mit (IR36..38). Dazu kommen drei Diagnosesensoren:
   - **Busfehlerquote**: Anteil gestörter Rahmen (CRC-Fehler, zu kurz/zu

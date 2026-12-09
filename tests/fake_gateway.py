@@ -67,6 +67,7 @@ class FakeModule:
     new_id: int | None = None     # nach HR0 schreiben: ab der nächsten Anfrage gültig
     fail_min: int = 30            # HR9 Notbetrieb
     fail_count: int = 0           # IR39
+    crc: int = 0                  # IR5 CRC-Fehler seit dem Start
 
     diag_from = 0x0108
     bus_from = 0x0111
@@ -78,7 +79,7 @@ class FakeModule:
         return self.firmware >= self.fail_from
 
     def ir(self, a: int) -> int | None:
-        info = [self.firmware, self.channels, self.hbw_address >> 16, self.hbw_address & 0xFFFF, 12, 0, 5]
+        info = [self.firmware, self.channels, self.hbw_address >> 16, self.hbw_address & 0xFFFF, 12, self.crc, 5]
         if a < self.info_count:
             return info[a]
         if 10 <= a < 30 and self.blinds:

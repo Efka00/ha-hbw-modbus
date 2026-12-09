@@ -84,7 +84,15 @@
         "name": "Uptime"
       },
       "crc_errors": {
-        "name": "CRC errors"
+        "name": "CRC errors",
+        "state_attributes": {
+          "since": {
+            "name": "Since"
+          },
+          "since_module_start": {
+            "name": "Since module start"
+          }
+        }
       },
       "bus_error_rate": {
         "name": "Bus error rate"
@@ -213,6 +221,12 @@
       },
       "teach_abort": {
         "name": "Abort teach-in run"
+      },
+      "crc_reset": {
+        "name": "Reset CRC errors"
+      },
+      "crc_reset_all": {
+        "name": "Reset CRC errors of all modules"
       }
     },
     "switch": {
