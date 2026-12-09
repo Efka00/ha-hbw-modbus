@@ -19,7 +19,6 @@ from homeassistant.const import (
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfPower,
-    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -53,10 +52,19 @@ class HbwSensorDescription(SensorEntityDescription):
     attrs_fn: Callable[[ModuleData], dict[str, Any]] | None = None
 
 
-def _uptime(d: ModuleData) -> int:
-    if d.diag is not None:
-        return (d.diag[4] << 16) | d.diag[5]
-    return d.info[4] * 60   # ältere Firmware: nur Minuten
+def _uptime(d: ModuleData) -> str:
+    """Laufzeit als „12 d 3 h 15 min“ (die Oberfläche von HA zeigt lange
+    Zeitdauern nur als Stunden). Ändert sich nur einmal pro Minute."""
+    sec = ((d.diag[4] << 16) | d.diag[5]) if d.diag is not None else d.info[4] * 60   # alt: nur Minuten
+    return format_uptime(sec)
+
+
+def format_uptime(sec: int) -> str:
+    days, rest = divmod(sec // 60, 1440)
+    hours, minutes = divmod(rest, 60)
+    if days:
+        return f"{days} d {hours} h {minutes} min"
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
 def _reset_cause(d: ModuleData) -> str | None:
@@ -68,10 +76,6 @@ DIAG_SENSORS: tuple[HbwSensorDescription, ...] = (
     HbwSensorDescription(
         key="uptime",
         translation_key="uptime",
-        device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        suggested_unit_of_measurement=UnitOfTime.HOURS,
-        suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_uptime,
     ),

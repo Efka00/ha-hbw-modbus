@@ -7,6 +7,8 @@ Neueste zuerst. Nach jedem Update Home Assistant neu starten.
 - Behoben: „Konfigurieren“ (Impulse pro kWh, Mindestleistung) erschien bei
   jedem Eintrag, auch beim Bus und bei Schalt- und Rollladenmodulen. Jetzt
   nur noch beim Zählermodul.
+- Laufzeit als „12 d 3 h 15 min“ statt als Stunden. Der Wert ändert sich
+  nur noch einmal pro Minute.
 
 ## v1.0.0 (2026-12-09)
 

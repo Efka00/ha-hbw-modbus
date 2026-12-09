@@ -137,7 +137,7 @@ async def test_diag_with_v108_and_blind_lock(hass: HomeAssistant, gateway) -> No
     assert hass.states.get("sensor.arduinohbwtest_watchdog_neustarts").state == "1"
     assert hass.states.get("sensor.arduinohbwtest_starts").state == "7"
     assert float(hass.states.get("sensor.arduinohbwtest_betriebsspannung").state) == pytest.approx(4.98)
-    assert float(hass.states.get("sensor.arduinohbwtest_laufzeit").state) == pytest.approx(3725 / 3600, abs=0.01)
+    assert hass.states.get("sensor.arduinohbwtest_laufzeit").state == "1 h 2 min"
 
 
 

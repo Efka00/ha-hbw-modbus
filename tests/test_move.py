@@ -130,3 +130,11 @@ async def test_options_only_for_meter(hass: HomeAssistant) -> None:
     assert not entry("bl").supports_options
     assert not entry(KIND_BUS).supports_options
     assert entry(KIND_BUS).supports_reconfigure
+
+
+
+def test_uptime_text() -> None:
+    from custom_components.hbw_modbus.sensor import format_uptime
+    assert format_uptime(59) == "0 min"
+    assert format_uptime(3725) == "1 h 2 min"
+    assert format_uptime(12 * 86400 + 3 * 3600 + 15 * 60 + 30) == "12 d 3 h 15 min"
