@@ -2,6 +2,12 @@
 
 Neueste zuerst. Nach jedem Update Home Assistant neu starten.
 
+## v1.0.1 (2026-12-09)
+
+- Behoben: „Konfigurieren“ (Impulse pro kWh, Mindestleistung) erschien bei
+  jedem Eintrag, auch beim Bus und bei Schalt- und Rollladenmodulen. Jetzt
+  nur noch beim Zählermodul.
+
 ## v1.0.0 (2026-12-09)
 
 Erste stabile Version: Die Integration läuft auf einem Bus mit elf Modulen

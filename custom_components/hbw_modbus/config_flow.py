@@ -84,7 +84,7 @@ class HbwModbusConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @classmethod
     @callback
-    def async_supports_options(cls, config_entry: ConfigEntry) -> bool:
+    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
         """Optionen gibt es nur für Zählermodule (Impulse pro kWh)."""
         return config_entry.data.get(CONF_KIND) == KIND_S0
 
