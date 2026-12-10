@@ -6,14 +6,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberEntityDescription, NumberMode
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HbwConfigEntry
 from .client import ModbusError
-from .const import FAIL_MAX_MIN
+from .channel import free_channels
+from .const import CHANNEL_POWER_MAX, CONF_CHANNEL_POWER, FAIL_MAX_MIN, KIND_SWITCH
 from .coordinator import HbwCoordinator
 from .entity import HbwEntity
 
@@ -62,6 +63,8 @@ async def async_setup_entry(
     ]
     if coordinator.info.has_fail:
         entities.append(HbwFailMinutes(coordinator))
+    if coordinator.info.kind == KIND_SWITCH:
+        entities += [HbwChannelPower(coordinator, ch) for ch in free_channels(coordinator)]
     async_add_entities(entities)
 
 
@@ -116,3 +119,46 @@ class BlindParNumber(HbwEntity, NumberEntity):
             await self.coordinator.async_set_blind_par(self.blind, d.index, round(value * d.scale))
         except ModbusError as err:
             raise HomeAssistantError(f"Rollladen: {err}") from err
+
+
+def channel_power(entry, channel: int) -> float:
+    """Eingetragene Leistung eines Kanals in W, 0 = keine Schätzung."""
+    return float(entry.options.get(CONF_CHANNEL_POWER, {}).get(str(channel), 0))
+
+
+class HbwChannelPower(HbwEntity, NumberEntity):
+    """Leistung der Last am Kanal, wenn er an ist (nur in HA, für die
+    Schätzung von Leistung und Energie). 0 = keine Schätzung. Eine Änderung
+    lädt den Eintrag neu, damit die Sensoren erscheinen bzw. verschwinden."""
+
+    _attr_translation_key = "channel_power"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_device_class = NumberDeviceClass.POWER
+    _attr_native_min_value = 0
+    _attr_native_max_value = CHANNEL_POWER_MAX
+    _attr_native_step = 0.1
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, coordinator: HbwCoordinator, channel: int) -> None:
+        super().__init__(coordinator, f"channel_{channel}_power", channel)
+        self.channel = channel
+
+    @property
+    def available(self) -> bool:
+        return True   # reine HA-Einstellung
+
+    @property
+    def native_value(self) -> float:
+        assert self.coordinator.config_entry is not None
+        return channel_power(self.coordinator.config_entry, self.channel)
+
+    async def async_set_native_value(self, value: float) -> None:
+        entry = self.coordinator.config_entry
+        assert entry is not None
+        powers = dict(entry.options.get(CONF_CHANNEL_POWER, {}))
+        if value > 0:
+            powers[str(self.channel)] = round(value, 1)
+        else:
+            powers.pop(str(self.channel), None)
+        self.hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_CHANNEL_POWER: powers})

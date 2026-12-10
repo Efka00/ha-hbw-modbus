@@ -68,7 +68,8 @@ async def test_device_and_entities(hass: HomeAssistant, gateway) -> None:
     assert device.sw_version == "1.07"
     assert device.model == "HBW-MB-Sw (12 Kanäle)"
     sensors = er.async_entries_for_device(er.async_get(hass), device.id)
-    assert len(sensors) == 5           # Verbindung, Laufzeit, CRC, CRC zurücksetzen, Sicherung (v1.07 ohne Diagnose)
+    # Verbindung, Laufzeit, CRC, CRC zurücksetzen, Sicherung, Rollladen-Kanäle (3) – v1.07 ohne Diagnose
+    assert len(sensors) == 8
     # je Kanal ein eigenes Gerät, verbunden über das Modul
     channel = dev_reg.async_get_device_by_identifier((DOMAIN, f"{entry.unique_id}_ch1"), entry.entry_id)
     assert channel is not None

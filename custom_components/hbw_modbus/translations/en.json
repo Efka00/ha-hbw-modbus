@@ -123,7 +123,8 @@
           "power_on": "Power on",
           "external": "Reset button/USB",
           "brownout": "Brown-out",
-          "watchdog": "Watchdog"
+          "watchdog": "Watchdog",
+          "bootloader": "Bootloader (firmware update)"
         }
       },
       "watchdog_restarts": {
@@ -202,6 +203,21 @@
             "name": "Firmware"
           }
         }
+      },
+      "relay_count": {
+        "name": "Switching cycles"
+      },
+      "relay_count_motor": {
+        "name": "Switching cycles motor"
+      },
+      "relay_count_direction": {
+        "name": "Switching cycles direction"
+      },
+      "est_power": {
+        "name": "Power (estimated)"
+      },
+      "est_energy": {
+        "name": "Energy (estimated)"
       }
     },
     "number": {
@@ -228,6 +244,9 @@
       },
       "fail_minutes": {
         "name": "Emergency mode after"
+      },
+      "channel_power": {
+        "name": "Power when on"
       }
     },
     "button": {
@@ -251,11 +270,28 @@
       },
       "crc_reset_all": {
         "name": "Reset CRC errors of all modules"
+      },
+      "relay_test": {
+        "name": "Relay test"
+      },
+      "relay_test_all": {
+        "name": "Relay test of all blinds"
       }
     },
     "switch": {
       "always_on": {
         "name": "Always on"
+      },
+      "inverted": {
+        "name": "Inverted"
+      },
+      "blind_lock": {
+        "name": "Locked",
+        "state_attributes": {
+          "until": {
+            "name": "Locked until"
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -285,6 +321,57 @@
           "nothing": "Nothing",
           "open": "Open",
           "close": "Close"
+        }
+      },
+      "blind_act": {
+        "name": "Blind: motor channel",
+        "state": {
+          "none": "No blind",
+          "1": "Channel 1",
+          "2": "Channel 2",
+          "3": "Channel 3",
+          "4": "Channel 4",
+          "5": "Channel 5",
+          "6": "Channel 6",
+          "7": "Channel 7",
+          "8": "Channel 8",
+          "9": "Channel 9",
+          "10": "Channel 10",
+          "11": "Channel 11",
+          "12": "Channel 12"
+        }
+      },
+      "blind_dir": {
+        "name": "Blind: direction channel",
+        "state": {
+          "none": "No blind",
+          "1": "Channel 1",
+          "2": "Channel 2",
+          "3": "Channel 3",
+          "4": "Channel 4",
+          "5": "Channel 5",
+          "6": "Channel 6",
+          "7": "Channel 7",
+          "8": "Channel 8",
+          "9": "Channel 9",
+          "10": "Channel 10",
+          "11": "Channel 11",
+          "12": "Channel 12"
+        }
+      },
+      "blind_logic": {
+        "name": "Blind: direction channel on",
+        "state": {
+          "close": "means close",
+          "open": "means open"
+        }
+      },
+      "power_on": {
+        "name": "After power failure",
+        "state": {
+          "last": "Last state",
+          "off": "Off",
+          "on": "On"
         }
       }
     }

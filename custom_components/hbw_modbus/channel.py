@@ -92,14 +92,12 @@ class HbwChannel(HbwEntity):
         self.coordinator.note_write(outputs, self.channel, timer)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        c = self.coordinator
-        await self._write(c.client.write_coil(c.unit, self.channel - 1, True), True)
+        await self._write(self.coordinator.async_switch(self.channel, True), True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         if self._ignore_forced("Ausschalten"):
             return
-        c = self.coordinator
-        await self._write(c.client.write_coil(c.unit, self.channel - 1, False), False)
+        await self._write(self.coordinator.async_switch(self.channel, False), False)
 
     async def async_toggle(self, **kwargs: Any) -> None:
         """Umschalten im Modul selbst (HR7), unabhängig vom zuletzt gelesenen Zustand."""

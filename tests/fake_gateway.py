@@ -9,6 +9,8 @@ Verhält sich wie die Firmware, soweit die Integration sie nutzt:
 * Beide: IR0..5 (Sw auch IR6), IR30..35 Diagnose (Sw ab v1.08, Bl ab v1.05),
   IR36..38 Busstatistik (Sw ab v1.11, Bl ab v1.07), kein IR7, Ausnahme 2 für
   unbekannte Register.
+* Ab Sw v1.13 / Bl v1.09: HR42/43 Einschaltverhalten, HR44/45 Schalten nach
+  Maske, IR40.. Schaltspiele, HR10n = 13 Relais-Test.
 * HR0 schreiben vergibt eine neue ID: Das Modul antwortet noch unter der
   alten und hört danach auf die neue (wie unter der Service-ID 247).
 
@@ -32,8 +34,12 @@ class FakeBlind:
     moves: int = 0
     par: list[int] = field(default_factory=lambda: [2000, 1900, 0, 0, 0, 10, 0])   # HR10n+2..8
     fail: int = 0                 # HR10n+9 Notbetrieb: 0 nichts, 1 auf, 2 zu
+    tests: int = 0                # Relais-Tests (HR10n = 13)
 
     def command(self, v: int) -> bool:
+        if v == 13:
+            self.tests += 1
+            return True
         if v == 0:
             self.position, self.status = 0, 0
         elif v == 1:
@@ -68,15 +74,25 @@ class FakeModule:
     fail_min: int = 30            # HR9 Notbetrieb
     fail_count: int = 0           # IR39
     crc: int = 0                  # IR5 CRC-Fehler seit dem Start
+    relays: list[int] = field(default_factory=lambda: [0] * 16)   # IR40.. Schaltspiele
 
     diag_from = 0x0108
     bus_from = 0x0111
     fail_from = 0x0112
+    extra_from = 0x0113
     info_count = 7
 
     @property
     def has_fail(self) -> bool:
         return self.firmware >= self.fail_from
+
+    @property
+    def has_extra(self) -> bool:
+        return self.firmware >= self.extra_from
+
+    @property
+    def relay_count(self) -> int:
+        return self.channels
 
     def ir(self, a: int) -> int | None:
         info = [self.firmware, self.channels, self.hbw_address >> 16, self.hbw_address & 0xFFFF, 12, self.crc, 5]
@@ -94,6 +110,8 @@ class FakeModule:
             return [self.frames, self.own, self.broken][a - 36] & 0xFFFF
         if self.has_fail and a == 39:
             return self.fail_count
+        if self.has_extra and 40 <= a < 40 + self.relay_count:
+            return self.relays[a - 40] & 0xFFFF
         return None
 
     def blind_hr(self, a: int) -> int | None:
@@ -161,6 +179,16 @@ class FakeSwModule(FakeModule):
     fail_on: int = 0              # HR40
     fail_off: int = 0             # HR41
     fail_blind: int = 0           # HR19 (auch ohne Rollladen vorhanden)
+    pwr_on: int = 0               # HR42 (ab v1.13)
+    pwr_off: int = 0              # HR43
+
+    def _set(self, outputs: int) -> None:
+        """Ausgänge setzen und Schaltspiele zählen."""
+        changed = self.outputs ^ outputs
+        for i in range(self.channels):
+            if changed >> i & 1:
+                self.relays[i] += 1
+        self.outputs = outputs
 
     def __post_init__(self) -> None:
         if self.lock and not self.blinds:
@@ -185,6 +213,8 @@ class FakeSwModule(FakeModule):
             return self.force
         if self.has_fail and a in (9, 19, 40, 41):
             return {9: self.fail_min, 19: self.fail_blind, 40: self.fail_on, 41: self.fail_off}[a]
+        if self.has_extra and a in (42, 43, 44, 45):
+            return {42: self.pwr_on, 43: self.pwr_off}.get(a, 0)
         if 20 <= a < 20 + self.channels:
             return self.timers.get(a - 20, 0)
         if 10 <= a < 20 and self.lock:
@@ -194,9 +224,9 @@ class FakeSwModule(FakeModule):
     def _switch(self, ch: int, on: bool) -> None:
         self.timers.pop(ch, None)
         if on:
-            self.outputs |= 1 << ch
+            self._set(self.outputs | 1 << ch)
         elif not (self.force >> ch) & 1:
-            self.outputs &= ~(1 << ch)
+            self._set(self.outputs & ~(1 << ch))
 
     def write_hr(self, a: int, v: int) -> bool:
         if a == 0:
@@ -218,11 +248,26 @@ class FakeSwModule(FakeModule):
                 self.blinds = [FakeBlind()]
             return True
         if a == 7:
-            self.outputs ^= v & ~self.lock & ~self.force
+            self._set(self.outputs ^ (v & ~self.lock & ~self.force))
             return True
         if a == 8 and self.has_force:
             self.force = v
-            self.outputs |= v
+            self._set(self.outputs | v)
+            return True
+        if self.has_extra and a in (42, 43, 44, 45):
+            if v >> self.channels:
+                return False
+            if a == 42:
+                self.pwr_on = v
+            elif a == 43:
+                self.pwr_off = v
+            elif a == 44:
+                self._set(self.outputs | (v & ~self.lock))
+            else:
+                self._set(self.outputs & ~(v & ~self.lock & ~self.force))
+            for ch in range(self.channels):
+                if a >= 44 and v >> ch & 1:
+                    self.timers.pop(ch, None)
             return True
         if self.has_fail and a in (9, 19, 40, 41):
             if (a == 9 and v > 1440) or (a == 19 and v > 2) or (a >= 40 and v >> self.channels):
@@ -269,7 +314,12 @@ class FakeBlModule(FakeModule):
     diag_from = 0x0105
     bus_from = 0x0107
     fail_from = 0x0108
+    extra_from = 0x0109
     info_count = 6
+
+    @property
+    def relay_count(self) -> int:
+        return 2 * self.channels
 
     def __post_init__(self) -> None:
         if not self.blinds:
@@ -291,6 +341,7 @@ class FakeS0Module(FakeModule):
     diag_from = 0
     bus_from = 0x0103
     fail_from = 0x10000   # Zähler: kein Notbetrieb
+    extra_from = 0x10000
 
     def ir(self, a: int) -> int | None:
         if a == 7:

@@ -12,9 +12,12 @@
   lange aus.
 * Zu jeder Meldung und zur Entwarnung feuert das Ereignis `hbw_modbus_alarm`
   (Daten: module, kind = offline | online | crc | crc_ok | gateway_offline |
-  gateway_online | emergency, message). emergency: Notbetrieb eines Moduls
-  hat ausgelöst (einmal je Auslösung, ohne Reparaturmeldung). Eine Automation kann daraus eine Push-Nachricht
-  machen.
+  gateway_online | emergency | power | restart, message). emergency:
+  Notbetrieb eines Moduls hat ausgelöst (einmal je Auslösung, ohne
+  Reparaturmeldung). power: mehrere Module am selben Gateway sind nach einem
+  Stromausfall neu gestartet (eine Meldung). restart: ein einzelnes Modul war
+  ohne Strom oder ist durch Unterspannung bzw. den Watchdog neu gestartet.
+  Eine Automation kann daraus eine Push-Nachricht machen.
 """
 
 from __future__ import annotations
@@ -29,7 +32,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .client import GW_OK, HbwModbusClient
-from .const import DOMAIN
+from .const import (
+    DOMAIN,
+    POWER_FAIL_MODULES,
+    RESET_BROWNOUT,
+    RESET_POWER_ON,
+    RESET_WATCHDOG,
+    RESTART_WINDOW,
+)
 
 EVENT_ALARM = f"{DOMAIN}_alarm"
 OFFLINE_ALARM = timedelta(minutes=2)
@@ -236,3 +246,69 @@ class GatewayMonitor:
         if self._reported is not None:
             ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(self._reported))
             self._reported = None
+
+
+def stop_restart_monitor(hass: HomeAssistant, client: HbwModbusClient) -> None:
+    """Gateway geschlossen (letztes Modul entladen): Sammeln abbrechen."""
+    monitor = hass.data.get(f"{DOMAIN}_restarts", {}).pop(f"{client.host}:{client.port}", None)
+    if monitor is not None and monitor._unsub is not None:
+        monitor._unsub()
+        monitor._unsub = None
+
+
+def restart_monitor(hass: HomeAssistant, client: HbwModbusClient) -> "RestartMonitor":
+    """Je Gateway ein Sammler für Neustarts der Module."""
+    store: dict[str, RestartMonitor] = hass.data.setdefault(f"{DOMAIN}_restarts", {})
+    key = f"{client.host}:{client.port}"
+    if key not in store:
+        store[key] = RestartMonitor(hass, key)
+    return store[key]
+
+
+class RestartMonitor:
+    """Neustarts der Module sammeln (RESTART_WINDOW) und dann melden: Sind
+    mindestens POWER_FAIL_MODULES Module eingeschaltet worden (Grund
+    Einschalten oder Unterspannung), war es ein Stromausfall im Verteiler –
+    eine Meldung. Sonst je Modul: ohne Strom, Unterspannung oder Watchdog.
+    Neustarts über die Reset-Taste/USB oder nach einem Firmware-Update
+    (Bootloader) sind gewollt und werden nicht gemeldet. Kein Busverkehr:
+    Grund, Starts und Laufzeit kommen aus der normalen Abfrage."""
+
+    def __init__(self, hass: HomeAssistant, name: str) -> None:
+        self.hass = hass
+        self.name = name
+        self._reports: list[tuple[str, int, datetime, datetime | None]] = []
+        self._unsub = None
+
+    def report(self, module: str, cause: int, uptime_s: int, offline_since: datetime | None) -> None:
+        started = _utcnow() - timedelta(seconds=uptime_s)
+        self._reports.append((module, cause, started, offline_since))
+        if self._unsub is None:
+            self._unsub = async_call_later(self.hass, RESTART_WINDOW, self._flush)
+
+    def _fire(self, module: str, kind: str, message: str) -> None:
+        self.hass.bus.async_fire(EVENT_ALARM, {"module": module, "kind": kind, "message": message})
+
+    @callback
+    def _flush(self, _now: datetime) -> None:
+        self._unsub = None
+        reports, self._reports = self._reports, []
+        power = [r for r in reports if r[1] in (RESET_POWER_ON, RESET_BROWNOUT)]
+        if len(power) >= POWER_FAIL_MODULES:
+            names = ", ".join(sorted(r[0] for r in power))
+            text = f"Stromausfall im Verteiler: {len(power)} Module um {_fmt(min(r[2] for r in power))} neu gestartet ({names})."
+            gone = [r[3] for r in power if r[3] is not None]
+            if gone:
+                text += f" Zuletzt erreichbar: {_fmt(min(gone))}."
+            self._fire(f"HBW-Bus {self.name}", "power", text)
+            reports = [r for r in reports if r not in power]
+        for module, cause, started, _ in reports:
+            if cause == RESET_POWER_ON:
+                text = f"{module} war ohne Strom und ist um {_fmt(started)} neu gestartet."
+            elif cause == RESET_BROWNOUT:
+                text = f"{module}: Neustart durch Unterspannung um {_fmt(started)} – Netzteil prüfen."
+            elif cause == RESET_WATCHDOG:
+                text = f"{module}: Neustart durch den Watchdog um {_fmt(started)} – die Firmware hing."
+            else:
+                continue
+            self._fire(module, "restart", text)

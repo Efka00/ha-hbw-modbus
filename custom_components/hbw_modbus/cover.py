@@ -3,6 +3,7 @@ eines Schaltmoduls (HBW-MB-Sw ab v1.06). Register von Rollladen n ab 10·n."""
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.components.cover import (
@@ -29,6 +30,7 @@ from .coordinator import HbwCoordinator
 from .entity import HbwEntity
 
 CMD_CLOSE, CMD_OPEN, CMD_STOP = 0, 1, 2
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -96,12 +98,22 @@ class HbwBlind(HbwEntity, CoverEntity):
         b = self._blind
         if not b:
             return {}
-        return {"position_known": bool(b["known"]), "teach_step": b["teach"], "moves": b["moves"]}
+        return {
+            "position_known": bool(b["known"]),
+            "teach_step": b["teach"],
+            "moves": b["moves"],
+            "locked": self.coordinator.blind_locked(self.blind),
+        }
 
     async def _send(self, register: int, value: int, target: int | None) -> None:
         """Befehl senden. target: Ziel 0..10000 (None = Stopp). Danach sofort
         neu lesen: die Rückmeldung verankert die gerechnete Fahrt."""
         c = self.coordinator
+        if target is not None and c.blind_locked(self.blind):
+            # gesperrt (Fensterputzen): still ignorieren, damit Automationen weiterlaufen
+            _LOGGER.info("%s Rollladen %d: gesperrt, Fahrbefehl ignoriert", c.name, self.blind)
+            self.async_write_ha_state()
+            return
         try:
             await c.client.write_register(c.unit, 10 * self.blind + register, value, retry=True)
         except ModbusError as err:

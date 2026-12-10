@@ -37,6 +37,10 @@ async def async_setup_entry(
     c = runtime.coordinator
     entities: list[ButtonEntity] = [HbwCrcResetButton(c)]
     entities += [HbwTeachButton(c, n, key, cmd) for n in range(1, c.blind_count + 1) for key, cmd in TEACH_BUTTONS]
+    if c.info.has_extra and c.blind_count:
+        entities += [HbwRelayTestButton(c, n) for n in range(1, c.blind_count + 1)]
+        if c.blind_count > 1:
+            entities.append(HbwRelayTestButton(c, 0))
     async_add_entities(entities)
 
 
@@ -113,3 +117,28 @@ class HbwTeachButton(HbwEntity, ButtonEntity):
             await self.coordinator.async_blind_command(self.blind, self.command)
         except ModbusError as err:
             raise HomeAssistantError(f"Rollladen: {err}") from err
+
+
+class HbwRelayTestButton(HbwEntity, ButtonEntity):
+    """Relais-Test bei abgeschaltetem Laststromkreis: Richtungs- und
+    Motorrelais einmal durchschalten (ab Sw v1.13 / Bl v1.09). blind = 0:
+    alle Rollläden des Moduls nacheinander (Knopf am Modulgerät)."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: HbwCoordinator, blind: int) -> None:
+        if blind:
+            super().__init__(coordinator, f"blind{blind}_relay_test", blind=blind)
+            self._attr_translation_key = "relay_test"
+        else:
+            super().__init__(coordinator, "relay_test_all")
+            self._attr_translation_key = "relay_test_all"
+        self.blind = blind
+
+    async def async_press(self) -> None:
+        c = self.coordinator
+        blinds = [self.blind] if self.blind else list(range(1, c.blind_count + 1))
+        try:
+            await c.async_relay_test(blinds)
+        except ModbusError as err:
+            raise HomeAssistantError(f"Relais-Test: {err} (fährt ein Rollladen?)") from err

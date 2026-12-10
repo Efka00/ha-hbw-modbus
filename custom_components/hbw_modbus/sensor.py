@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import time
 from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -29,7 +31,13 @@ from homeassistant.util import dt as dt_util
 from . import HbwConfigEntry, is_bus
 from .discovery import STATUSES, HbwBus
 from .client import GATEWAY_STATES, ModbusError
+from .channel import free_channels
+from .number import channel_power
 from .const import (
+    HR_BLIND_ACT,
+    HR_BLIND_DIR,
+    KIND_BLIND,
+    KIND_SWITCH,
     CONF_MIN_POWER,
     CONF_PULSES_PER_KWH,
     DEFAULT_MIN_POWER,
@@ -176,6 +184,13 @@ async def async_setup_entry(
         and (coordinator.info.has_fail or not desc.needs_fail)
     ]
     entities.append(HbwBackupSensor(coordinator))
+    if coordinator.info.has_extra:
+        entities += relay_sensors(coordinator)
+    if coordinator.info.kind == KIND_SWITCH:
+        for ch in free_channels(coordinator):
+            watts = channel_power(entry, ch)
+            if watts > 0:
+                entities += [HbwEstPower(coordinator, ch, watts), HbwEstEnergy(coordinator, ch, watts)]
     entities += [HbwTeachSensor(coordinator, n) for n in range(1, coordinator.blind_count + 1)]
     if coordinator.info.kind == KIND_S0:
         ppk = int(entry.options.get(CONF_PULSES_PER_KWH, DEFAULT_PULSES_PER_KWH))
@@ -201,6 +216,101 @@ class HbwSensor(HbwEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         fn = self.entity_description.attrs_fn
         return fn(self.coordinator.data) if fn else None
+
+
+def relay_sensors(c: HbwCoordinator) -> list[SensorEntity]:
+    """Schaltspiele: je Kanal am Kanalgerät, Motor und Richtung am Rollladengerät."""
+    out: list[SensorEntity] = []
+    if c.info.kind == KIND_SWITCH:
+        out += [HbwRelaySensor(c, ch - 1, "relay_count", channel=ch) for ch in free_channels(c)]
+        config = c.data.config
+        if c.blind_count and config:
+            out.append(HbwRelaySensor(c, config[HR_BLIND_ACT] - 1, "relay_count_motor", blind=1))
+            out.append(HbwRelaySensor(c, config[HR_BLIND_DIR] - 1, "relay_count_direction", blind=1))
+    elif c.info.kind == KIND_BLIND:
+        for n in range(1, c.blind_count + 1):
+            out.append(HbwRelaySensor(c, 2 * (n - 1), "relay_count_motor", blind=n))
+            out.append(HbwRelaySensor(c, 2 * (n - 1) + 1, "relay_count_direction", blind=n))
+    return out
+
+
+class HbwRelaySensor(HbwEntity, SensorEntity):
+    """Schaltspiele eines Relais, in HA dauerhaft aufsummiert. Das Modul zählt
+    ab seinem Start (IR40..), HA liest einmal pro Minute."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, c: HbwCoordinator, index: int, key: str, channel: int | None = None, blind: int = 0) -> None:
+        super().__init__(c, f"relay_{index}", channel, blind)
+        self._attr_translation_key = key
+        self.index = index
+
+    @property
+    def native_value(self) -> int | None:
+        relays = self.coordinator.data.relays
+        return relays[self.index] if len(relays) > self.index else None
+
+
+class HbwEstPower(HbwEntity, SensorEntity):
+    """Geschätzte Leistung: eingetragene Leistung, wenn der Kanal an ist."""
+
+    _attr_translation_key = "est_power"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+
+    def __init__(self, c: HbwCoordinator, channel: int, watts: float) -> None:
+        super().__init__(c, f"channel_{channel}_est_power", channel)
+        self.bit = 1 << (channel - 1)
+        self.watts = watts
+
+    @property
+    def native_value(self) -> float:
+        return self.watts if self.coordinator.data.outputs & self.bit else 0.0
+
+
+class HbwEstEnergy(HbwEntity, RestoreSensor):
+    """Geschätzte Energie: Einschaltzeit × eingetragene Leistung, fortlaufend
+    (fürs Energie-Dashboard). Zählt nur, solange HA das Modul erreicht."""
+
+    _attr_translation_key = "est_energy"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, c: HbwCoordinator, channel: int, watts: float) -> None:
+        super().__init__(c, f"channel_{channel}_est_energy", channel)
+        self.bit = 1 << (channel - 1)
+        self.watts = watts
+        self._kwh = 0.0
+        self._last: float | None = None
+        self._on = False
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        if last is not None and last.native_value is not None:
+            try:
+                self._kwh = float(last.native_value)
+            except (TypeError, ValueError):
+                pass
+        self._on = bool(self.coordinator.data.outputs & self.bit)
+        self._last = time.monotonic()
+
+    def _handle_coordinator_update(self) -> None:
+        now = time.monotonic()
+        if self._last is not None and self._on:
+            self._kwh += self.watts * (now - self._last) / 3_600_000
+        ok = self.coordinator.last_update_success
+        self._on = ok and bool(self.coordinator.data.outputs & self.bit)
+        self._last = now if ok else None
+        super()._handle_coordinator_update()
+
+    @property
+    def native_value(self) -> float:
+        return round(self._kwh, 4)
 
 
 class HbwBackupSensor(HbwEntity, SensorEntity):

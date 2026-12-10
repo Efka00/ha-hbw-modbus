@@ -123,7 +123,8 @@
           "power_on": "Einschalten",
           "external": "Reset-Taste/USB",
           "brownout": "Unterspannung",
-          "watchdog": "Watchdog"
+          "watchdog": "Watchdog",
+          "bootloader": "Bootloader (Firmware-Update)"
         }
       },
       "watchdog_restarts": {
@@ -202,6 +203,21 @@
             "name": "Firmware"
           }
         }
+      },
+      "relay_count": {
+        "name": "Schaltspiele"
+      },
+      "relay_count_motor": {
+        "name": "Schaltspiele Motor"
+      },
+      "relay_count_direction": {
+        "name": "Schaltspiele Richtung"
+      },
+      "est_power": {
+        "name": "Leistung (geschätzt)"
+      },
+      "est_energy": {
+        "name": "Energie (geschätzt)"
       }
     },
     "number": {
@@ -228,6 +244,9 @@
       },
       "fail_minutes": {
         "name": "Notbetrieb nach"
+      },
+      "channel_power": {
+        "name": "Leistung bei Ein"
       }
     },
     "button": {
@@ -251,11 +270,28 @@
       },
       "crc_reset_all": {
         "name": "CRC-Fehler aller Module zurücksetzen"
+      },
+      "relay_test": {
+        "name": "Relais-Test"
+      },
+      "relay_test_all": {
+        "name": "Relais-Test aller Rollläden"
       }
     },
     "switch": {
       "always_on": {
         "name": "Dauer ein"
+      },
+      "inverted": {
+        "name": "Invertiert"
+      },
+      "blind_lock": {
+        "name": "Gesperrt",
+        "state_attributes": {
+          "until": {
+            "name": "Gesperrt bis"
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -285,6 +321,57 @@
           "nothing": "Nichts",
           "open": "Auffahren",
           "close": "Zufahren"
+        }
+      },
+      "blind_act": {
+        "name": "Rollladen: Motor-Kanal",
+        "state": {
+          "none": "Kein Rollladen",
+          "1": "Kanal 1",
+          "2": "Kanal 2",
+          "3": "Kanal 3",
+          "4": "Kanal 4",
+          "5": "Kanal 5",
+          "6": "Kanal 6",
+          "7": "Kanal 7",
+          "8": "Kanal 8",
+          "9": "Kanal 9",
+          "10": "Kanal 10",
+          "11": "Kanal 11",
+          "12": "Kanal 12"
+        }
+      },
+      "blind_dir": {
+        "name": "Rollladen: Richtungs-Kanal",
+        "state": {
+          "none": "Kein Rollladen",
+          "1": "Kanal 1",
+          "2": "Kanal 2",
+          "3": "Kanal 3",
+          "4": "Kanal 4",
+          "5": "Kanal 5",
+          "6": "Kanal 6",
+          "7": "Kanal 7",
+          "8": "Kanal 8",
+          "9": "Kanal 9",
+          "10": "Kanal 10",
+          "11": "Kanal 11",
+          "12": "Kanal 12"
+        }
+      },
+      "blind_logic": {
+        "name": "Rollladen: Richtungskanal an",
+        "state": {
+          "close": "bedeutet zu",
+          "open": "bedeutet auf"
+        }
+      },
+      "power_on": {
+        "name": "Nach Stromausfall",
+        "state": {
+          "last": "Letzter Zustand",
+          "off": "Aus",
+          "on": "Ein"
         }
       }
     }

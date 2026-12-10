@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from dataclasses import dataclass, field, replace
 import logging
@@ -10,6 +11,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -17,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from . import backup as bk
 from .blindcalc import POS_MAX, BlindCurve
 from .client import GW_OK, HbwModbusClient, ModbusConnectionError, ModbusError, ModbusExceptionResponse
-from .health import module_health
+from .health import module_health, restart_monitor
 from .const import (
     DOMAIN,
     BLIND_ARRIVAL_MARGIN,
@@ -69,6 +71,21 @@ from .const import (
     BLIND_PAR_COUNT,
     BLIND_STRIDE,
     BLIND_VALUES,
+    BATCH_WINDOW,
+    BLIND_CMD_TEST,
+    FW_EXTRA_BL,
+    FW_EXTRA_SW,
+    HR_FLAGS,
+    HR_INVERT,
+    HR_PWR_OFF,
+    HR_PWR_ON,
+    HR_SET_ON,
+    IR_RELAYS,
+    PWR_LAST,
+    PWR_OFF,
+    PWR_ON,
+    RELAY_READ_EVERY,
+    RELAY_TEST_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -117,6 +134,19 @@ class ModuleInfo:
         return self.kind == KIND_SWITCH and self.firmware >= FW_FORCE_SW
 
     @property
+    def has_extra(self) -> bool:
+        """Ab Sw v1.13 / Bl v1.09: Schaltspiele, Relais-Test, beim Schaltmodul
+        Einschaltverhalten je Kanal und Schalten nach Maske."""
+        if self.kind == KIND_SWITCH:
+            return self.firmware >= FW_EXTRA_SW
+        return self.kind == KIND_BLIND and self.firmware >= FW_EXTRA_BL
+
+    @property
+    def relays(self) -> int:
+        """Relais mit Schaltspiel-Zähler: je Kanal bzw. Motor und Richtung je Rollladen."""
+        return self.channels if self.kind == KIND_SWITCH else 2 * self.channels
+
+    @property
     def model(self) -> str:
         if self.kind == KIND_SWITCH:
             return f"HBW-MB-Sw ({self.channels} Kanäle)"
@@ -154,6 +184,11 @@ class ModuleData:
     # CRC-Fehler seit dem Zurücksetzen in HA (Modul zählt ab seinem Start, IR5)
     crc_errors: int | None = None
     crc_since: str | None = None   # Zeitpunkt des Zurücksetzens (ISO), None = seit Modulstart
+    # Einschaltverhalten je Kanal (ab Sw v1.13): Bitmasken an / aus, None = unbekannt
+    pwr_on: int | None = None
+    pwr_off: int = 0
+    # Schaltspiele je Relais, in HA dauerhaft aufsummiert (ab Sw v1.13 / Bl v1.09)
+    relays: list[int] = field(default_factory=list)
 
     @property
     def blind_moving(self) -> bool:
@@ -268,6 +303,19 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         self._bus_rate: float | None = None
         self.lost_requests = 0
         self.lost_responses = 0
+        # Einschaltverhalten je Kanal: einmal lesen (ändert sich nur über HA)
+        self._pwr: list[int] | None = None
+        # Schaltspiele: {"boots": Starts des Moduls, "prev": letzte Werte, "total": Summen}
+        self._relays: dict[str, Any] | None = None
+        self._relay_poll = 0
+        # Sammelbefehle (HR44/45): Masken ein/aus und wartende Aufrufer
+        self._batch = [0, 0]
+        self._batch_waiters: list[asyncio.Future] = []
+        self._batch_task: asyncio.Task | None = None
+        # Sperre je Rollladen (nur HA): Rollladen -> gesperrt bis
+        self.blind_locks: dict[int, Any] = {}
+        # Starts des Moduls zuletzt gesehen (IR32): Neustarts melden
+        self._boots_seen: int | None = None
 
     def _module_changed(self, why: str) -> None:
         """Modul hat sich geändert (Firmware, Kanäle, Rollladen): Eintrag neu laden,
@@ -327,6 +375,8 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         """Befehl an Rollladen n (HR10n): 0 zu, 1 auf, 2 Stopp, 10 Einlernen
         starten, 11 Marker, 12 Einlernen abbrechen. Danach sofort neu lesen
         und während der Fahrt jede Sekunde."""
+        if command in (10, BLIND_CMD_TEST) and self.blind_locked(blind):
+            raise HomeAssistantError("Rollladen ist gesperrt")
         # Einlernen starten (10) und Marker (11) nicht wiederholen: ein doppelter
         # Marker würde den nächsten Einlernschritt auslösen.
         await self.client.write_register(
@@ -557,6 +607,10 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
             self._fail_seen = [int(v) for v in stored["fail_seen"]]
         if stored and isinstance(stored.get("crc_base"), dict):
             self._crc_base = stored["crc_base"]
+        if stored and isinstance(stored.get("relays"), dict):
+            self._relays = stored["relays"]
+        if stored and isinstance(stored.get("boots_seen"), int):
+            self._boots_seen = stored["boots_seen"]
 
     def _stored(self) -> dict[str, Any]:
         return {
@@ -564,6 +618,8 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
             "backup": self.backup,
             "fail_seen": self._fail_seen,
             "crc_base": self._crc_base,
+            "relays": self._relays,
+            "boots_seen": self._boots_seen,
         }
 
     def _save(self, delay: float = 60) -> None:
@@ -579,6 +635,7 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         new = bk.collect(
             self.info.kind, self.info.firmware, self.info.channels, data.config,
             data.blind_par, self._s0_config, self.info.has_force, self._fail if self.info.has_fail else None,
+            self._pwr if self.info.kind == KIND_SWITCH and self.info.has_extra else None,
         )
         if new is not None and not bk.same(new, self.backup):
             self.backup = bk.stamped(new)
@@ -674,6 +731,141 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         data.lock_mask = lock_mask(config, self.info.channels)
         data.timers = await self.client.read_registers(self.unit, False, HR_TIMER, self.info.channels)
 
+    # ------------------------------------------------------------ Neustarts
+
+    def _check_restart(self, data: ModuleData, offline_since: Any) -> None:
+        """Hat das Modul seit der letzten Abfrage neu gestartet (Starts IR32)?
+        Dann mit Grund und Zeitpunkt melden; viele Einschalt-Neustarts am
+        selben Gateway fasst restart_monitor zu „Stromausfall“ zusammen."""
+        if data.diag is None or self.config_entry is None:
+            return
+        boots = data.diag[2]
+        seen, self._boots_seen = self._boots_seen, boots
+        if seen == boots:
+            return
+        self._save(10)
+        if seen is None:
+            return   # zum ersten Mal: nur merken
+        uptime = (data.diag[4] << 16) | data.diag[5]
+        restart_monitor(self.hass, self.client).report(self.config_entry.title, data.diag[0], uptime, offline_since)
+
+    # ------------------------------------------------------------ Schaltspiele
+
+    def _update_relays(self, data: ModuleData, raw: list[int]) -> None:
+        """Zähler im Modul (16 Bit, ab dessen Start) zu Summen in HA. Nach einem
+        Neustart des Moduls (Starts geändert) zählt es wieder ab 0."""
+        boots = self._boots(data)
+        r = self._relays
+        if r is None or len(r.get("total", [])) != len(raw):
+            total = list(raw)   # zum ersten Mal: Stand seit dem Start des Moduls
+        else:
+            restarted = boots is not None and r.get("boots") is not None and boots != r["boots"]
+            total = [t + (v if restarted else (v - p) & 0xFFFF) for t, v, p in zip(r["total"], raw, r["prev"])]
+        self._relays = {"boots": boots, "prev": list(raw), "total": total}
+        self._save(600)
+
+    # ------------------------------------------------------------ Schalten
+
+    async def async_switch(self, channel: int, on: bool) -> None:
+        """Kanal (1..N) schalten. Ab HBW-MB-Sw v1.13 werden Befehle an dieses
+        Modul, die innerhalb von BATCH_WINDOW kommen (z. B. „alle Lichter
+        aus“), zu einem Telegramm zusammengefasst (HR44/45)."""
+        if not self.info.has_extra:
+            await self.client.write_coil(self.unit, channel - 1, on)
+            return
+        bit = 1 << (channel - 1)
+        if on:
+            self._batch[0] |= bit
+            self._batch[1] &= ~bit
+        else:
+            self._batch[1] |= bit
+            self._batch[0] &= ~bit
+        fut: asyncio.Future = self.hass.loop.create_future()
+        self._batch_waiters.append(fut)
+        if self._batch_task is None:
+            self._batch_task = self.hass.async_create_background_task(self._batch_send(), f"{self.name} schalten")
+        await fut
+
+    async def _batch_send(self) -> None:
+        await asyncio.sleep(BATCH_WINDOW)
+        (on, off), waiters = self._batch, self._batch_waiters
+        self._batch, self._batch_waiters, self._batch_task = [0, 0], [], None
+        try:
+            await self.client.write_registers(self.unit, HR_SET_ON, [on, off], retry=True)
+        except ModbusError as err:
+            for w in waiters:
+                if not w.done():
+                    w.set_exception(err)
+            return
+        for w in waiters:
+            if not w.done():
+                w.set_result(None)
+
+    async def async_set_invert(self, channel: int, inverted: bool) -> None:
+        """Kanal (1..N) invertieren (HR1). Das Relais kippt dabei sofort."""
+        assert self.data is not None and self.data.config is not None
+        bit = 1 << (channel - 1)
+        mask = self.data.config[HR_INVERT]
+        mask = (mask | bit) if inverted else (mask & ~bit)
+        await self.client.write_register(self.unit, HR_INVERT, mask, retry=True)
+        await self.async_refresh()
+
+    async def async_set_blind_config(self, register: int, value: int) -> None:
+        """Rollladen-Kanäle des Schaltmoduls (HR4 Motor, HR5 Richtung, HR6
+        Logik). Ändern sich die Kanäle, lädt der Eintrag neu."""
+        await self.client.write_register(self.unit, register, value, retry=True)
+        await self.async_refresh()
+
+    def power_on_mode(self, channel: int) -> str | None:
+        """Einschaltverhalten eines Kanals: an, aus oder letzter Zustand (HR42/43, HR3)."""
+        d = self.data
+        if d is None or d.pwr_on is None or d.config is None:
+            return None
+        bit = 1 << (channel - 1)
+        if d.pwr_on & bit:
+            return PWR_ON
+        if d.pwr_off & bit or not d.config[HR_FLAGS] & 1:
+            return PWR_OFF
+        return PWR_LAST
+
+    async def async_set_power_on(self, channel: int, mode: str, free: int) -> None:
+        """Einschaltverhalten setzen. free: Maske der Kanäle ohne Rollladen.
+        Steht HR3 auf „alle aus“ und ein Kanal soll den letzten Zustand
+        behalten, werden erst die übrigen Kanäle ausdrücklich auf „aus“
+        gesetzt und dann HR3 auf „letzter Zustand“ – am Verhalten der anderen
+        Kanäle ändert sich nichts."""
+        assert self.data is not None and self.data.config is not None and self._pwr is not None
+        bit = 1 << (channel - 1)
+        on, off = self._pwr
+        flags = self.data.config[HR_FLAGS]
+        on = (on | bit) if mode == PWR_ON else (on & ~bit)
+        off = (off | bit) if mode == PWR_OFF else (off & ~bit)
+        if mode == PWR_LAST and not flags & 1:
+            off |= free & ~on & ~bit
+            await self.client.write_registers(self.unit, HR_PWR_ON, [on, off], retry=True)
+            await self.client.write_register(self.unit, HR_FLAGS, flags | 1, retry=True)
+        else:
+            await self.client.write_registers(self.unit, HR_PWR_ON, [on, off], retry=True)
+        self._pwr = [on, off]
+        await self.async_refresh()
+
+    # ------------------------------------------------------------ Rollläden
+
+    def blind_locked(self, blind: int) -> bool:
+        until = self.blind_locks.get(blind)
+        return until is not None and until > dt_util.utcnow()
+
+    async def async_relay_test(self, blinds: list[int]) -> None:
+        """Relais-Test (Laststromkreis aus): Rollläden nacheinander, je rund 2,5 s.
+        Gesperrte Rollläden werden übersprungen."""
+        blinds = [n for n in blinds if not self.blind_locked(n)]
+        if not blinds:
+            raise HomeAssistantError("Rollladen ist gesperrt")
+        for k, n in enumerate(blinds):
+            if k:
+                await asyncio.sleep(RELAY_TEST_SECONDS)
+            await self.client.write_register(self.unit, 10 * n + HR_BLIND_CMD, BLIND_CMD_TEST)
+
     async def _async_update_data(self) -> ModuleData:
         writes = self._writes
         try:
@@ -714,6 +906,10 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
             if self.info.has_fail and self._fail is None:
                 await self._read_fail(len(data.blinds))
             self._apply_fail(data)
+            if self.info.kind == KIND_SWITCH and self.info.has_extra:
+                if self._pwr is None:
+                    self._pwr = await self.client.read_registers(self.unit, False, HR_PWR_ON, 2)
+                data.pwr_on, data.pwr_off = self._pwr
             if self.info.has_bus_stats:
                 count = IR_DIAG_COUNT_FAIL if self.info.has_fail else IR_DIAG_COUNT_BUS
                 data.diag = await self.client.read_registers(self.unit, True, IR_DIAG, count)
@@ -722,6 +918,13 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
                                  self.client.timeouts.get(self.unit, 0))
             elif self.info.has_diag:
                 data.diag = await self.client.read_registers(self.unit, True, IR_DIAG, IR_DIAG_COUNT)
+            if self.info.has_extra:
+                if self._relay_poll % RELAY_READ_EVERY == 0:   # Bus schlank: einmal pro Minute
+                    raw = await self.client.read_registers(self.unit, True, IR_RELAYS, self.info.relays)
+                    self._update_relays(data, raw)
+                self._relay_poll += 1
+                if self._relays is not None:
+                    data.relays = list(self._relays["total"])
             # Während der Abfrage geschaltet: Ausgänge könnten veraltet sein, neu lesen
             for _ in range(3):
                 if self.info.kind != KIND_SWITCH or self._writes == writes:
@@ -737,7 +940,9 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
             raise UpdateFailed(str(err)) from err
         except ModbusError as err:
             raise UpdateFailed(str(err)) from err
+        offline_since = self.health.offline_since
         self.health.success(data.info[5])
+        self._check_restart(data, offline_since)
         self._apply_crc(data)
         data.bus_error_rate = self._bus_rate
         data.lost_requests = self.lost_requests

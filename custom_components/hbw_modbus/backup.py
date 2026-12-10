@@ -1,8 +1,8 @@
 """Sicherung der Einstellungen eines Moduls – für den Modultausch.
 
 HA merkt sich je Modul, was im Nano gespeichert ist: Invertierung,
-Einschaltverhalten, Rollladen-Kanäle, „Dauer ein“, Fahrzeiten und
-Einlernwerte, Notbetrieb, beim Zähler Entprellzeit und Speicherintervall. Die Werte
+Einschaltverhalten (ab Sw v1.13 auch je Kanal), Rollladen-Kanäle, „Dauer ein“,
+Fahrzeiten und Einlernwerte, Notbetrieb, beim Zähler Entprellzeit und Speicherintervall. Die Werte
 kommen aus den normalen Abfragen (kein zusätzlicher Busverkehr); gespeichert
 wird nur, wenn sich etwas geändert hat.
 
@@ -33,6 +33,8 @@ from .const import (
     HR_FAIL_OFF,
     HR_FAIL_ON,
     HR_FORCE,
+    HR_PWR_OFF,
+    HR_PWR_ON,
     KIND_BLIND,
     KIND_S0,
     KIND_SWITCH,
@@ -58,9 +60,11 @@ def collect(
     s0_config: list[int] | None,
     has_force: bool,
     fail: dict[str, Any] | None = None,
+    pwr: list[int] | None = None,
 ) -> dict[str, Any] | None:
     """Sicherung aus den zuletzt gelesenen Werten; None, solange etwas fehlt.
-    fail: Notbetrieb (min, on, off, blind), wenn die Firmware ihn kann."""
+    fail: Notbetrieb (min, on, off, blind), wenn die Firmware ihn kann.
+    pwr: Einschaltverhalten je Kanal (HR42/43, Schaltmodul ab v1.13)."""
     regs: dict[int, int] = {}
     if kind == KIND_SWITCH:
         if config is None:
@@ -79,6 +83,8 @@ def collect(
         if s0_config is None:
             return None
         regs.update(dict(zip(S0_CONFIG, s0_config)))
+    if pwr is not None:
+        regs[HR_PWR_ON], regs[HR_PWR_OFF] = pwr
     if fail is not None:
         regs[HR_FAIL_MIN] = fail["min"]
         regs.update({10 * n + FAIL_BLIND: v for n, v in enumerate(fail["blind"], 1)})

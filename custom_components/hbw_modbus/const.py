@@ -57,9 +57,12 @@ DEFAULT_MIN_POWER = 10
 
 # Register der Schaltmodul-Firmware (siehe README)
 HR_CONFIG = 0          # HR0..7: ID, Invertierung, Ausgänge, Flags, Rollladen, Umschalten
+HR_INVERT = 1
 HR_OUTPUTS = 2
+HR_FLAGS = 3           # Bit0: nach dem Einschalten letzten Zustand wiederherstellen
 HR_BLIND_ACT = 4
 HR_BLIND_DIR = 5
+HR_BLIND_LOGIC = 6     # 0 = Richtungskanal an bedeutet zu, 1 = auf
 HR_TOGGLE = 7
 # Art je Kanal des Schaltmoduls (Optionen: {"3": "light", ...}), Standard Schalter
 CONF_CHANNEL_TYPES = "channel_types"
@@ -104,7 +107,8 @@ FW_BUS_S0 = 0x0103
 IR_DIAG_COUNT_BUS = 9   # IR30..38
 BUS_RATE_WINDOW = 3600  # s: Fehlerquote über die letzte Stunde
 
-RESET_CAUSES = ["unknown", "power_on", "external", "brownout", "watchdog"]
+RESET_CAUSES = ["unknown", "power_on", "external", "brownout", "watchdog", "bootloader"]
+RESET_POWER_ON, RESET_BROWNOUT, RESET_WATCHDOG = 1, 3, 4
 
 # Notbetrieb (ab HBW-MB-Sw v1.12 / HBW-MB-Bl v1.08): Wartezeit HR9, Rollladen
 # HR10n+9, Schaltmodul Kanäle ein HR40 / aus HR41, Auslösungen IR39
@@ -125,3 +129,30 @@ SERVICE_TURN_ON_FOR = "turn_on_for"
 ATTR_SECONDS = "seconds"
 SERVICE_SET_METER_READING = "set_meter_reading"
 ATTR_VALUE = "value"
+
+# Ab HBW-MB-Sw v1.13 / HBW-MB-Bl v1.09: Einschaltverhalten je Kanal (HR42/43),
+# Schalten nach Maske (HR44/45), Schaltspiele (IR40..), Relais-Test (HR10n = 13)
+FW_EXTRA_SW = 0x0113
+FW_EXTRA_BL = 0x0109
+HR_PWR_ON = 42         # Bit n: Kanal n+1 nach dem Einschalten an
+HR_PWR_OFF = 43        # Bit n: Kanal n+1 nach dem Einschalten aus
+HR_SET_ON = 44         # HR44 = Kanäle einschalten, HR45 = ausschalten (ein Telegramm)
+IR_RELAYS = 40         # Schaltspiele je Relais seit dem Start des Moduls
+RELAY_READ_EVERY = 12  # Abfragen: Schaltspiele nur jede Minute lesen
+BLIND_CMD_TEST = 13    # Relais-Test (Laststromkreis aus)
+RELAY_TEST_SECONDS = 3.0   # Dauer eines Tests (rund 2,5 s) mit Reserve
+BATCH_WINDOW = 0.03    # s: Schaltbefehle an dasselbe Modul sammeln
+PWR_LAST, PWR_OFF, PWR_ON = "last", "off", "on"
+PWR_OPTIONS = [PWR_LAST, PWR_OFF, PWR_ON]
+
+# Sperre je Rollladen (nur in HA): hebt sich nach dieser Zeit selbst auf
+LOCK_DURATION = timedelta(hours=4)
+
+# Geschätzter Verbrauch je Kanal (Optionen: {"3": 12.0, ...} in W)
+CONF_CHANNEL_POWER = "channel_power"
+CHANNEL_POWER_MAX = 3680
+
+# Neustarts der Module: so lange sammeln, ab so vielen Einschalt-Neustarts
+# ist es ein Stromausfall im Verteiler (eine Meldung statt vieler)
+RESTART_WINDOW = timedelta(seconds=90)
+POWER_FAIL_MODULES = 3

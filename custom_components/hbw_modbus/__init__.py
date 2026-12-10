@@ -41,7 +41,7 @@ from .const import (
 )
 from .channel import HbwChannel, channel_type, free_channels
 from .coordinator import HbwCoordinator, probe_module
-from .health import GatewayMonitor, forget_health, module_health
+from .health import GatewayMonitor, forget_health, module_health, stop_restart_monitor
 from .discovery import HbwBus, bus_unique_id
 from .entity import blind_identifier, channel_identifier, module_device_info
 
@@ -136,6 +136,7 @@ async def release_client(hass: HomeAssistant, client: HbwModbusClient) -> None:
     if slot[1] <= 0:
         del _gateways(hass)[key]
         slot[2].stop()
+        stop_restart_monitor(hass, client)
         await client.close()
 
 

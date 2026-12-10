@@ -15,6 +15,12 @@
       },
       "teach_abort": {
         "default": "mdi:cancel"
+      },
+      "relay_test": {
+        "default": "mdi:electric-switch"
+      },
+      "relay_test_all": {
+        "default": "mdi:electric-switch"
       }
     },
     "sensor": {
@@ -34,11 +40,29 @@
           "done": "mdi:check-circle-outline",
           "off": "mdi:school-outline"
         }
+      },
+      "relay_count": {
+        "default": "mdi:counter"
+      },
+      "relay_count_motor": {
+        "default": "mdi:counter"
+      },
+      "relay_count_direction": {
+        "default": "mdi:counter"
       }
     },
     "switch": {
       "always_on": {
         "default": "mdi:lock-outline",
+        "state": {
+          "on": "mdi:lock"
+        }
+      },
+      "inverted": {
+        "default": "mdi:swap-vertical"
+      },
+      "blind_lock": {
+        "default": "mdi:lock-open-variant-outline",
         "state": {
           "on": "mdi:lock"
         }
@@ -50,6 +74,23 @@
         "state": {
           "light": "mdi:lightbulb-outline"
         }
+      },
+      "blind_act": {
+        "default": "mdi:window-shutter-cog"
+      },
+      "blind_dir": {
+        "default": "mdi:window-shutter-cog"
+      },
+      "blind_logic": {
+        "default": "mdi:swap-vertical"
+      },
+      "power_on": {
+        "default": "mdi:power-plug-outline"
+      }
+    },
+    "number": {
+      "channel_power": {
+        "default": "mdi:flash-outline"
       }
     }
   }
