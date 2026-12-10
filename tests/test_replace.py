@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.hbw_modbus.const import CONF_DEVICE_ADDRESS, CONF_KIND, DOMAIN, KIND_BUS
 from custom_components.hbw_modbus.discovery import STATUS_DONE, HbwBus
 
-from .fake_gateway import FakeBlind, FakeBlModule, FakeModule, FakeS0Module, FakeSwModule
+from .fake_gateway import FakeBlind, FakeBlModule, FakeModule, FakeSwModule
 
 
 async def _later(hass: HomeAssistant, **kw) -> None:
@@ -112,20 +112,6 @@ async def test_replace_blind_module_after_restart(hass: HomeAssistant, gateway) 
     assert result["reason"] == "replaced"
     assert [b.par for b in fresh.blinds] == [[1800 + n, 1700 + n, 200 + n, 900 + n, 20, 10, 0] for n in range(4)]
     assert gateway.modules[6] is fresh
-
-
-async def test_replace_counter_module(hass: HomeAssistant, gateway) -> None:
-    gateway.modules.clear()
-    old = FakeS0Module(debounce=25, interval=30, counts=[1234, 0, 0, 0, 0, 0, 0, 99])
-    entry = await _module(hass, gateway, 21, old, "HBWMB_S01")
-    fresh = FakeS0Module()
-    _, flow = await _fail_and_search(hass, gateway, 21, fresh)
-    result = await _replace(hass, flow, entry)
-    assert result["reason"] == "replaced"
-    assert (fresh.debounce, fresh.interval) == (25, 30)
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert fresh.counts[0] == 1234 and fresh.counts[7] == 99   # Zählerstände schreibt HA zurück
-    assert entry.state is ConfigEntryState.LOADED
 
 
 async def test_replace_needs_current_firmware(hass: HomeAssistant, gateway) -> None:

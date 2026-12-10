@@ -118,15 +118,14 @@ async def test_backup_sensor(hass: HomeAssistant, gateway) -> None:
     assert state.attributes["registers"] > 0
 
 
-async def test_options_only_for_meter(hass: HomeAssistant) -> None:
-    """„Konfigurieren“ gibt es beim Zählermodul (Impulse pro kWh) und am
-    Bus-Gerät (Firmware hochladen), nicht bei Schalt- und Rollladenmodulen."""
+async def test_options_only_for_bus(hass: HomeAssistant) -> None:
+    """„Konfigurieren“ gibt es nur am Bus-Gerät (Firmware hochladen), nicht
+    bei Schalt- und Rollladenmodulen."""
     def entry(kind: str) -> MockConfigEntry:
         e = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: HOST, CONF_PORT: 502, CONF_KIND: kind})
         e.add_to_hass(hass)
         return e
 
-    assert entry("s0").supports_options
     assert not entry("sw").supports_options
     assert not entry("bl").supports_options
     assert entry(KIND_BUS).supports_options

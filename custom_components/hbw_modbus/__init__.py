@@ -20,14 +20,12 @@ from homeassistant.helpers import (
     discovery_flow,
     service,
 )
-from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .client import GW_OK, HbwModbusClient, ModbusError
 from .const import (
     ATTR_SECONDS,
-    ATTR_VALUE,
     CONF_DEVICE_ADDRESS,
     CONF_KIND,
     DEFAULT_TIMEOUT,
@@ -36,7 +34,6 @@ from .const import (
     MANUFACTURER,
     KIND_BLIND,
     TYPE_SWITCH,
-    SERVICE_SET_METER_READING,
     SERVICE_TURN_ON_FOR,
 )
 from .channel import HbwChannel, channel_type, free_channels
@@ -88,15 +85,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         schema=cv.make_entity_service_schema(
             {vol.Required(ATTR_SECONDS): vol.All(cv.positive_int, vol.Range(min=1, max=65535))}
         ),
-    )
-    service.async_register_platform_entity_service(
-        hass,
-        DOMAIN,
-        SERVICE_SET_METER_READING,
-        entity_domain=Platform.SENSOR,
-        entity_device_classes=[SensorDeviceClass.ENERGY],
-        schema={vol.Required(ATTR_VALUE): vol.All(vol.Coerce(float), vol.Range(min=0))},
-        func="async_set_meter_reading",
     )
     return True
 
@@ -185,7 +173,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HbwConfigEntry) -> bool:
             _LOGGER.warning("ID %s: unerwarteter Fehler beim Erkennen (%r), neuer Versuch folgt", unit, err)
         raise ConfigEntryNotReady(str(err)) from err
     coordinator = HbwCoordinator(hass, entry, client, unit, info)
-    await coordinator.async_load_counts()
+    await coordinator.async_load_stored()
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryNotReady:
@@ -226,7 +214,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HbwConfigEntry) -> bool:
 
 
 async def _options_updated(hass: HomeAssistant, entry: HbwConfigEntry) -> None:
-    """Optionen geändert (Impulse pro kWh, Typ eines Kanals): neu laden.
+    """Optionen geändert (Typ eines Kanals): neu laden.
     Kurz verzögert, damit mehrere Änderungen hintereinander nur ein
     Neuladen auslösen."""
     pending = hass.data.setdefault(f"{DOMAIN}_reload", {})

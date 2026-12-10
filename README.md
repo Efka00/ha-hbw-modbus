@@ -12,8 +12,7 @@ MQTT-Broker, keine weitere Software.
 
 - Schaltmodule (Schalter oder Licht je Kanal, Timer, „Dauer ein“),
   Rollladenmodule und Rollläden auf Schaltmodulen (Position, Einstellungen,
-  Einlernfahrt), S0-Zählermodule (Zählerstand und Leistung fürs
-  Energie-Dashboard)
+  Einlernfahrt)
 - Module am Bus suchen und einrichten, neuen Modulen eine ID vergeben
 - Notbetrieb: Module schalten selbst, wenn HA länger ausfällt
 - Modul tauschen mit allen Einstellungen, ohne Entitäten neu anzulegen
@@ -27,7 +26,7 @@ MQTT-Broker, keine weitere Software.
 [Schaltmodul](#schaltmodul-hbw-mb-sw) ·
 [Rollladenmodul](#rollladenmodul-hbw-mb-bl) ·
 [Notbetrieb](#notbetrieb-ab-firmware-hbw-mb-sw-v112--hbw-mb-bl-v108) ·
-[Zählermodul](#zählermodul-hbw-mb-s0) · [Betrieb](#betrieb) ·
+[Betrieb](#betrieb) ·
 [Modul tauschen](#modul-tauschen) ·
 [Gateway-Adresse ändern](#gateway-adresse-ändern) ·
 [Firmware-Update](#firmware-update-über-den-bus) ·
@@ -51,7 +50,7 @@ Ist ein Modul eingerichtet, bietet HA den **Bus** des Gateways als
 | Knopf | Was passiert |
 |---|---|
 | Neues Modul suchen | eine Anfrage an die Service-ID 247 – dort meldet sich ein frisch geflashter Nano |
-| Bus durchsuchen | die IDs 1–19, 21–29 und 247 außer den schon eingerichteten, je höchstens 0,3 s (zusammen höchstens etwa 10 s) |
+| Bus durchsuchen | die IDs 1–19 und 247 außer den schon eingerichteten, je höchstens 0,3 s (zusammen höchstens etwa 6 s) |
 
 Von sich aus fragt der Bus nichts ab: Ein Modbus-Modul antwortet nur, wenn
 es gefragt wird, und der Bus soll schlank bleiben. Der Sensor **Suche** am
@@ -72,7 +71,7 @@ Gefundene Module erscheinen unter Einstellungen → Geräte & Dienste als
 - Modul mit eigener ID (z. B. ein umgeflashtes HBW-Modul, das seine
   A-Nummer übernommen hat): bestätigen, fertig.
 - Modul unter ID 247: Die Rückfrage schlägt die nächste freie ID vor
-  (Schalt- und Rollladenmodule 1–19, Zähler 21–29). Vor dem Schreiben
+  (Schalt- und Rollladenmodule 1–19). Vor dem Schreiben
   prüft die Integration, dass am Bus niemand unter der neuen ID antwortet;
   danach, dass das Modul unter ihr antwortet.
 - Antwortet gerade ein Modul derselben Art nicht, fragt HA zuerst
@@ -80,8 +79,7 @@ Gefundene Module erscheinen unter Einstellungen → Geräte & Dienste als
   siehe [Modul tauschen](#modul-tauschen).
 
 **Vergabe der IDs:** 1–19 für Schalt- und Rollladenmodule (A-Nummer =
-ID, `HBWMB_A01` …), 21–29 für Zähler (`HBWMB_S01` = ID 21 …). Die ID 0 ist
-der Broadcast an alle Module.
+ID, `HBWMB_A01` …). Die ID 0 ist der Broadcast an alle Module.
 
 Neue Nanos nacheinander anschließen: Zwei Module unter ID 247 antworten
 gleichzeitig und stören sich.
@@ -95,7 +93,7 @@ Integration hinzufügen → „HBW Modbus“ → „Modul hinzufügen“:
 | Gateway | IP oder Name des Modbus-TCP-Gateways |
 | Port | meist 502 |
 | Modbus-ID | ID des Moduls (1–247) |
-| Name | optional, Name des Modulgeräts (leer = `HBWMB_A` + Modbus-ID, z. B. `HBWMB_A03`; Zählermodule ab ID 21 = `HBWMB_S01`) |
+| Name | optional, Name des Modulgeräts (leer = `HBWMB_A` + Modbus-ID, z. B. `HBWMB_A03`) |
 
 Die Integration liest Firmware-Version, Kanalzahl und Modultyp aus dem
 Modul. Je Modul entsteht ein Eintrag, alle Module an einem Gateway teilen
@@ -284,41 +282,6 @@ länger aus, schaltet jedes Modul deshalb selbst, was dafür eingestellt ist:
 - Die Einstellungen stehen im Modul und in der Sicherung für den
   Modultausch. HA liest sie einmal beim Start, danach kein Busverkehr dafür.
 
-## Zählermodul (HBW-MB-S0)
-
-| Gerät | Geräte-Informationen | Entitäten |
-|---|---|---|
-| Modul, Name `HBWMB_S01` (Modbus-ID 21 = S01) | „HBW-MB-S0 (8 Eingänge) von HM485MB“ | Diagnose wie beim Schaltmodul |
-| je Eingang, Name `HBWMB_S01 Eingang n` | „HBWMB_S01 von HM485MB“ | „Zählerstand“ in kWh (für das Energie-Dashboard, Attribut `pulses` = Impulse), „Leistung“ in W |
-
-- **Impulse pro kWh:** Standard 1000, einstellbar unter „Konfigurieren“ am
-  Eintrag (gilt für alle Eingänge des Moduls).
-- **Leistung:** aus dem Abstand der letzten beiden Impulse. Kommen keine
-  Impulse mehr, sinkt sie mit der Zeit seit dem letzten Impuls ab.
-- **Mindestleistung:** Standard 10 W, einstellbar unter „Konfigurieren“
-  (0 = aus). Leistungen darunter zeigt HA als 0 W. Mit 1 Wh pro Impuls ist
-  kleine Leistung ohnehin erst nach vielen Minuten erkennbar; so fällt die
-  Anzeige nach dem Abschalten in absehbarer Zeit auf 0 (bei 10 W und 1000
-  Impulsen/kWh 6 Minuten nach dem letzten Impuls). Beispiel Waschmaschine:
-  „fertig“, wenn die Leistung 2 Minuten lang 0 W ist. Der Zählerstand zählt
-  immer alles, auch Standby unter der Mindestleistung.
-- **Zählerstand angleichen:**
-
-  ```yaml
-  action: hbw_modbus.set_meter_reading
-  target:
-    entity_id: sensor.hbwmb_s01_eingang_1_zahlerstand
-  data:
-    value: 12345.678
-  ```
-
-- **Schutz vor Rücksprüngen:** Das Modul speichert seine Zählerstände nur
-  alle 10 Minuten. Fällt der Strom aus, meldet es danach etwas weniger. Die
-  Integration merkt sich den höchsten Stand je Eingang und schreibt ihn
-  dann ins Modul zurück, damit das Energie-Dashboard keinen Sprung macht.
-  Einen Zählerstand nach unten setzen deshalb nur über
-  `hbw_modbus.set_meter_reading`, nicht über die USB-Konsole des Moduls.
-
 ## Betrieb
 
 - Jedes Modul wird alle 5 s abgefragt (drei bis vier Anfragen).
@@ -341,7 +304,7 @@ länger aus, schaltet jedes Modul deshalb selbst, was dafür eingestellt ist:
   vermerkt. Erst wenn auch das scheitert, meldet HA einen Fehler – nach
   höchstens rund 1,5 s. Wiederholt werden nur Befehle, die doppelt
   ausgeführt dasselbe Ergebnis haben: Ein/Aus, Timer, „Dauer ein“,
-  Rollladen auf/zu/Stopp/Position, Parameter und Zählerstände. Nicht
+  Rollladen auf/zu/Stopp/Position und Parameter. Nicht
   wiederholt werden Umschalten, Einlernen starten, Einlern-Marker und das
   Ändern der Modul-ID.
 - Nach einem Firmware-Update, einem Modultausch unter derselben ID oder
@@ -356,8 +319,7 @@ länger aus, schaltet jedes Modul deshalb selbst, was dafür eingestellt ist:
 
 HA sichert je Modul, was im Nano gespeichert ist: Invertierung,
 Einschaltverhalten, Rollladen-Kanäle, „Dauer ein“, Fahrzeiten und
-Einlernwerte, Notbetrieb, beim Zähler Entprellzeit und Speicherintervall –
-aus den normalen Abfragen, ohne zusätzlichen Busverkehr.
+Einlernwerte, Notbetrieb – aus den normalen Abfragen, ohne zusätzlichen Busverkehr.
 
 Fällt ein Modul aus: neuen Nano mit aktueller Firmware flashen, anstecken,
 am Bus-Gerät **Neues Modul suchen**. Antwortet ein Modul derselben Art mit
@@ -365,7 +327,7 @@ gleich vielen Kanälen gerade nicht, fragt HA „Ersatz für ein ausgefallenes
 Modul“ oder „Neues Modul: ID vergeben“. Beim Ersatz schreibt HA die
 Einstellungen ins neue Modul, prüft sie und vergibt die alte ID. Der
 Eintrag in HA bleibt derselbe, mit allen Entitäten, Namen und
-Automationen; Zählerstände schreibt HA ebenfalls zurück. Ist die Firmware
+Automationen. Ist die Firmware
 des neuen Moduls älter als die des alten, schreibt HA nichts.
 
 Der Diagnosesensor **Sicherung der Einstellungen** am Modulgerät zeigt,
@@ -382,12 +344,12 @@ Einstellungen → Geräte & Dienste → HBW Modbus → beim Bus oder einem Modul
 Module an diesem Gateway. HA stellt erst um, wenn unter der neuen Adresse
 eines der eingerichteten Module antwortet; sonst bleibt alles beim Alten.
 Entitäts-IDs, Namen, Bereiche, Dashboards und Automationen bleiben
-erhalten, ebenso Zählerstände, Sicherung und CRC-Nullpunkt.
+erhalten, ebenso Schaltspiele, Sicherung und CRC-Nullpunkt.
 
 ## Firmware-Update über den Bus
 
 Voraussetzung: Der Nano hat einmalig per ISP den Bus-Bootloader HBW-MB-Boot
-bekommen, und die Firmware kennt ihn (ab Sw v1.13, Bl v1.09, S0 v1.04).
+bekommen, und die Firmware kennt ihn (ab Sw v1.13, Bl v1.09).
 Sonst lehnt das Modul ab und HA sagt das.
 
 1. **Hochladen:** Einstellungen → Geräte & Dienste → HBW Modbus → beim Bus
@@ -432,7 +394,7 @@ Modul im Bootloader – für HA „nicht erreichbar“, aber nicht kaputt –, u
   der Sensor „CRC-Fehler“ zählt danach ab 0, Attribut „Seit“ nennt den
   Zeitpunkt, „Seit Start des Moduls“ den Zähler im Modul. Startet das Modul
   neu, zählt es ohnehin ab 0 – HA erkennt das am Startzähler.
-- Ab Firmware HBW-MB-Sw v1.11 (Bl v1.07, S0 v1.03) zählt das Modul die
+- Ab Firmware HBW-MB-Sw v1.11 (Bl v1.07) zählt das Modul die
   Rahmen am Bus mit (IR36..38). Dazu kommen drei Diagnosesensoren:
   - **Busfehlerquote**: Anteil gestörter Rahmen (CRC-Fehler, zu kurz/zu
     lang) an allen Rahmen, die das Modul in der letzten Stunde gesehen hat.
@@ -478,8 +440,8 @@ actions:
 uv run --no-project --python 3.14 --with-requirements requirements_test.txt pytest -q --timeout=90
 ```
 
-Die Tests laufen gegen ein nachgebautes Gateway mit Schalt-, Rollladen-
-und Zählermodulen. GitHub führt sie bei jedem Push aus, zusammen mit
+Die Tests laufen gegen ein nachgebautes Gateway mit Schalt- und
+Rollladenmodulen. GitHub führt sie bei jedem Push aus, zusammen mit
 hassfest und der HACS-Prüfung.
 
 ## Lizenz

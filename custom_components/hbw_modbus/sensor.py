@@ -1,4 +1,4 @@
-"""Diagnosewerte eines Moduls, Zählerstand und Leistung beim Zählermodul."""
+"""Diagnosewerte eines Moduls, Schaltspiele, geschätzter Verbrauch je Kanal."""
 
 from __future__ import annotations
 
@@ -23,14 +23,13 @@ from homeassistant.const import (
     UnitOfPower,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import HbwConfigEntry, is_bus
 from .discovery import STATUSES, HbwBus
-from .client import GATEWAY_STATES, ModbusError
+from .client import GATEWAY_STATES
 from .channel import free_channels
 from .number import channel_power
 from .const import (
@@ -38,13 +37,7 @@ from .const import (
     HR_BLIND_DIR,
     KIND_BLIND,
     KIND_SWITCH,
-    CONF_MIN_POWER,
-    CONF_PULSES_PER_KWH,
-    DEFAULT_MIN_POWER,
-    DEFAULT_PULSES_PER_KWH,
     DOMAIN,
-    KIND_S0,
-    NO_PULSE,
     RESET_CAUSES,
 )
 from .coordinator import HbwCoordinator, ModuleData, firmware_str
@@ -192,12 +185,6 @@ async def async_setup_entry(
             if watts > 0:
                 entities += [HbwEstPower(coordinator, ch, watts), HbwEstEnergy(coordinator, ch, watts)]
     entities += [HbwTeachSensor(coordinator, n) for n in range(1, coordinator.blind_count + 1)]
-    if coordinator.info.kind == KIND_S0:
-        ppk = int(entry.options.get(CONF_PULSES_PER_KWH, DEFAULT_PULSES_PER_KWH))
-        min_power = int(entry.options.get(CONF_MIN_POWER, DEFAULT_MIN_POWER))
-        for ch in range(1, coordinator.info.channels + 1):
-            entities.append(HbwEnergySensor(coordinator, ch, ppk))
-            entities.append(HbwPowerSensor(coordinator, ch, ppk, min_power))
     async_add_entities(entities)
 
 
@@ -339,70 +326,6 @@ class HbwBackupSensor(HbwEntity, SensorEntity):
             "registers": len(backup.get("registers", {})),
             "firmware": firmware_str(int(backup.get("firmware", 0))),
         }
-
-
-class HbwEnergySensor(HbwEntity, SensorEntity):
-    """Zählerstand eines Eingangs in kWh (für das Energie-Dashboard)."""
-
-    _attr_translation_key = "energy"
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
-    _attr_suggested_display_precision = 3
-
-    def __init__(self, coordinator: HbwCoordinator, channel: int, pulses_per_kwh: int) -> None:
-        super().__init__(coordinator, f"energy_{channel}", channel)
-        self.channel = channel
-        self.ppk = pulses_per_kwh
-
-    @property
-    def native_value(self) -> float | None:
-        counts = self.coordinator.data.counts
-        return counts[self.channel - 1] / self.ppk if len(counts) >= self.channel else None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, int]:
-        counts = self.coordinator.data.counts
-        return {"pulses": counts[self.channel - 1]} if len(counts) >= self.channel else {}
-
-    async def async_set_meter_reading(self, value: float) -> None:
-        """Zählerstand in kWh setzen, z. B. auf den Stand des echten Zählers."""
-        try:
-            await self.coordinator.async_set_count(self.channel, round(value * self.ppk))
-        except ModbusError as err:
-            raise HomeAssistantError(f"Eingang {self.channel}: {err}") from err
-
-
-class HbwPowerSensor(HbwEntity, SensorEntity):
-    """Aktuelle Leistung aus dem Impulsabstand. Kommen keine Impulse mehr,
-    sinkt sie mit der Zeit seit dem letzten Impuls ab (höchstens 1 Impuls
-    seitdem). Unter der Mindestleistung zeigt sie 0 W."""
-
-    _attr_translation_key = "power"
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_suggested_display_precision = 0
-
-    def __init__(self, coordinator: HbwCoordinator, channel: int, pulses_per_kwh: int, min_power: int) -> None:
-        super().__init__(coordinator, f"power_{channel}", channel)
-        self.channel = channel
-        self.ppk = pulses_per_kwh
-        self.min_power = min_power
-
-    @property
-    def native_value(self) -> float | None:
-        d = self.coordinator.data
-        if len(d.since) < self.channel:
-            return None
-        since = d.since[self.channel - 1]
-        if since == NO_PULSE:
-            return 0.0   # seit dem Start noch kein Impuls
-        ms = max(d.intervals[self.channel - 1], since)
-        if ms <= 0:
-            return None
-        watts = 3_600_000_000 / (self.ppk * ms)
-        return 0.0 if watts < self.min_power else watts
 
 
 class HbwSearchStatus(SensorEntity):

@@ -1,8 +1,8 @@
 """Firmware-Update der Module über den Bus (Bootloader HBW-MB-Boot).
 
 Hochladen: am Bus-Gerät „Konfigurieren“ → HEX-Datei auswählen. Die Datei
-trägt eine Kennung „HBWMBFW:<Art>:<Kanäle>:<Version>“ (ab Sw v1.13, Bl v1.09,
-S0 v1.04); daran erkennt HA, zu welchen Modulen sie passt. Gespeichert wird je
+trägt eine Kennung „HBWMBFW:<Art>:<Kanäle>:<Version>“ (ab Sw v1.13, Bl v1.09);
+daran erkennt HA, zu welchen Modulen sie passt. Gespeichert wird je
 Modulart eine Datei unter <config>/hbw_modbus/firmware/, eine neuere ersetzt
 die alte. Die Update-Anzeige jedes passenden Moduls zeigt sie dann an.
 
@@ -34,7 +34,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from .client import ModbusError, ModbusExceptionResponse
-from .const import DOMAIN, KIND_BLIND, KIND_S0, KIND_SWITCH
+from .const import DOMAIN, KIND_BLIND, KIND_SWITCH
 
 if TYPE_CHECKING:
     from .coordinator import HbwCoordinator
@@ -46,9 +46,9 @@ INFO_ADDR = 0x7780          # Firmware höchstens bis hierher (danach Info-Seite
 BL_SIGNATURE = 0x4842
 REG_INFO, REG_PAGE, REG_FINISH, REG_CMD = 0xB000, 0xB100, 0xB200, 0xB300
 SIGNAL_FIRMWARE = f"{DOMAIN}_firmware"
-KINDS = {"Sw": KIND_SWITCH, "Bl": KIND_BLIND, "S0": KIND_S0}
+KINDS = {"Sw": KIND_SWITCH, "Bl": KIND_BLIND}
 NAMES = {v: k for k, v in KINDS.items()}
-_ID = re.compile(rb"HBWMBFW:(Sw|Bl|S0):(\d+):0x([0-9A-Fa-f]{4})")
+_ID = re.compile(rb"HBWMBFW:(Sw|Bl):(\d+):0x([0-9A-Fa-f]{4})")
 
 
 class FirmwareError(HomeAssistantError):
@@ -124,7 +124,7 @@ def identify(image: bytes) -> tuple[str, int, int]:
     """(Art, Kanäle, Version) aus der Kennung in der Firmware."""
     m = _ID.search(image)
     if m is None:
-        raise FirmwareError("Keine Kennung in der Datei (erst ab Sw v1.13, Bl v1.09, S0 v1.04)")
+        raise FirmwareError("Keine Kennung in der Datei (erst ab Sw v1.13, Bl v1.09)")
     return KINDS[m.group(1).decode()], int(m.group(2)), int(m.group(3), 16)
 
 

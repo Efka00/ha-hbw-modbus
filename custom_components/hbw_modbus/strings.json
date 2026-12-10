@@ -16,7 +16,7 @@
           "host": "Gateway (IP or host name)",
           "port": "Port",
           "device_address": "Modbus ID",
-          "name": "Name (empty = HBWMB_A + Modbus ID, counters from ID 21: HBWMB_S01 …)"
+          "name": "Name (empty = HBWMB_A + Modbus ID)"
         }
       },
       "bus": {
@@ -40,10 +40,10 @@
       },
       "assign_id": {
         "title": "New module: assign ID",
-        "description": "{model}, firmware {firmware}, HBW address {hbw_address}, still answers at service ID 247. The new ID is written to the module and saved there. Suggested is the next free ID (switch/blind modules 1–19, counters 21–29).",
+        "description": "{model}, firmware {firmware}, HBW address {hbw_address}, still answers at service ID 247. The new ID is written to the module and saved there. Suggested is the next free ID (1–19).",
         "data": {
           "device_address": "New Modbus ID",
-          "name": "Name (empty = HBWMB_A + Modbus ID, counters: HBWMB_S01 …)"
+          "name": "Name (empty = HBWMB_A + Modbus ID)"
         }
       },
       "new_or_replace": {
@@ -76,7 +76,7 @@
       "id_in_use": "A device on the bus already answers at this ID.",
       "no_answer": "The module did not answer when writing the ID. Is it still connected?",
       "assign_failed": "The ID was written, but the module does not answer at the new ID.",
-      "id_range": "Switch and blind modules use IDs 1–19, counters 21–29.",
+      "id_range": "Switch and blind modules use IDs 1–19.",
       "firmware_older": "The firmware of the new module ({firmware}) is older than the old one ({old_firmware}). Flash the current firmware first.",
       "restore_failed": "The new module did not take these settings: {registers}. The ID was not changed.",
       "gateway_unreachable": "No gateway is reachable at this address.",
@@ -135,12 +135,6 @@
       },
       "supply_voltage": {
         "name": "Supply voltage"
-      },
-      "energy": {
-        "name": "Energy"
-      },
-      "power": {
-        "name": "Power"
       },
       "search_status": {
         "name": "Search",
@@ -394,31 +388,13 @@
           "description": "On time, 1–65535 s"
         }
       }
-    },
-    "set_meter_reading": {
-      "name": "Set meter reading",
-      "description": "Set the meter reading of an S0 input in kWh, e.g. to match the real meter. Saved in the module immediately.",
-      "fields": {
-        "value": {
-          "name": "Meter reading",
-          "description": "New meter reading in kWh"
-        }
-      }
     }
   },
   "options": {
     "step": {
-      "init": {
-        "title": "Counter module",
-        "description": "Applies to all inputs. Pulses per kWh are printed on the meter (e.g. 1000 imp/kWh). Power below the minimum is shown as 0 W: with 1 Wh per pulse, low power only becomes visible after many minutes; with 10 W the value drops to 0 six minutes after the last pulse. The meter reading always counts everything.",
-        "data": {
-          "pulses_per_kwh": "Pulses per kWh",
-          "min_power": "Minimum power (0 = off)"
-        }
-      },
       "firmware": {
         "title": "Upload firmware",
-        "description": "HEX file of a module firmware (HBW-MB-Sw from v1.13, Bl from v1.09, S0 from v1.04). HA recognises from the identifier in the file which modules it fits and keeps one file per module type. Install it afterwards on each module via its firmware update entity (Settings → Updates) or on the bus device with “Update all modules”.",
+        "description": "HEX file of a module firmware (HBW-MB-Sw from v1.13, Bl from v1.09). HA recognises from the identifier in the file which modules it fits and keeps one file per module type. Install it afterwards on each module via its firmware update entity (Settings → Updates) or on the bus device with “Update all modules”.",
         "data": {
           "firmware_file": "Firmware file (.hex)"
         }

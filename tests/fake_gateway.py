@@ -205,7 +205,7 @@ class FakeModule:
             pages, crc = values
             if self._crc(bytes(self.flash[:pages * 128])) != crc:
                 return bytes([16 | 0x80, 4])
-            m = re.search(rb"HBWMBFW:(Sw|Bl|S0):(\d+):0x([0-9A-Fa-f]{4})", bytes(self.flash))
+            m = re.search(rb"HBWMBFW:(Sw|Bl):(\d+):0x([0-9A-Fa-f]{4})", bytes(self.flash))
             if m:
                 self.firmware = int(m.group(3), 16)
             self.in_boot = False
@@ -214,7 +214,7 @@ class FakeModule:
         return None
 
     def boot_request(self, value: int) -> bytes:
-        """HR B300 in der Firmware (ab Sw v1.13 / Bl v1.09 / S0 v1.04)."""
+        """HR B300 in der Firmware (ab Sw v1.13 / Bl v1.09)."""
         if value != 1:
             return bytes([6 | 0x80, 3])
         if not (self.has_extra and self.bootloader):
@@ -390,61 +390,6 @@ class FakeBlModule(FakeModule):
     def __post_init__(self) -> None:
         if not self.blinds:
             self.blinds = [FakeBlind() for _ in range(self.channels)]
-
-
-@dataclass
-class FakeS0Module(FakeModule):
-    """Zählermodul (HBW-MB-S0): IR7 = 3, Zählerstände IR/HR10.., Impulse IR40..71,
-    HR1 Entprellzeit, HR2 Speicherintervall."""
-
-    channels: int = 8
-    firmware: int = 0x0103
-    stored_id: int = 21
-    debounce: int = 10
-    interval: int = 10
-    counts: list[int] = field(default_factory=lambda: [0] * 8)
-
-    diag_from = 0
-    bus_from = 0x0103
-    fail_from = 0x10000   # Zähler: kein Notbetrieb
-    extra_from = 0x0104   # Bus-Bootloader
-
-    def ir(self, a: int) -> int | None:
-        if a == 7:
-            return 3
-        if 10 <= a < 10 + 2 * self.channels:
-            v = self.counts[(a - 10) // 2]
-            return v >> 16 if (a - 10) % 2 == 0 else v & 0xFFFF
-        if 40 <= a < 40 + 4 * self.channels:
-            return 0xFFFF   # noch kein Impuls
-        return super().ir(a)
-
-    def hr(self, a: int) -> int | None:
-        if a == 0:
-            return self.stored_id
-        if a == 1:
-            return self.debounce
-        if a == 2:
-            return self.interval
-        if 10 <= a < 10 + 2 * self.channels:
-            return self.ir(a)
-        return None
-
-    def write_hr(self, a: int, v: int) -> bool:
-        if a == 0:
-            return super().write_hr(a, v)
-        if a == 1:
-            self.debounce = v
-            return True
-        if a == 2:
-            self.interval = v
-            return True
-        if 10 <= a < 10 + 2 * self.channels:
-            i, low = divmod(a - 10, 2)
-            old = self.counts[i]
-            self.counts[i] = (old & 0xFFFF0000) | v if low else (v << 16) | (old & 0xFFFF)
-            return True
-        return False
 
 
 class FakeGateway:

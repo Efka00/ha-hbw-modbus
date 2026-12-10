@@ -18,7 +18,6 @@ OFFLINE_TIMEOUT = 1.0
 
 KIND_SWITCH = "sw"  # HBW-MB-Sw (Schaltmodul)
 KIND_BLIND = "bl"   # HBW-MB-Bl (Rollladenmodul)
-KIND_S0 = "s0"      # HBW-MB-S0 (S0-Impulszähler)
 KIND_BUS = "bus"    # kein Modul: der Bus am Gateway (Suche nach neuen Modulen)
 CONF_KIND = "kind"
 
@@ -29,31 +28,13 @@ SERVICE_ID = 247
 PROBE_TIMEOUT = 0.3
 SEARCH_TIMEOUT = 1.0
 # Vergebene IDs (0 ist der Broadcast): A = Ausgänge (Schalt- und
-# Rollladenmodule) 1–19, S = Zähler 21–29 (21 = S01). Nur diese IDs und die
-# Service-ID werden bei „Bus durchsuchen“ abgefragt.
+# Rollladenmodule) 1–19. Nur diese IDs und die Service-ID werden bei „Bus
+# durchsuchen“ abgefragt.
 ID_RANGES = {
     KIND_SWITCH: range(1, 20),
     KIND_BLIND: range(1, 20),
-    KIND_S0: range(21, 30),
 }
-SCAN_IDS = [*range(1, 20), *range(21, 30), SERVICE_ID]
-
-# IR7 = Modultyp (ab HBW-MB-S0; ältere Firmware kennt IR7 nicht)
-IR_MODULE_TYPE = 7
-MODULE_TYPE_S0 = 3
-
-# Register des Zählermoduls
-IR_COUNTS = 10         # IR10..25: Zählerstand je Eingang, 32 Bit
-HR_COUNTS = 10         # HR10..25: Zählerstand setzen
-IR_PULSE = 40          # IR40..55 Impulsabstand ms, IR56..71 seit letztem Impuls ms, je 32 Bit
-NO_PULSE = 0xFFFFFFFF
-CONF_PULSES_PER_KWH = "pulses_per_kwh"
-DEFAULT_PULSES_PER_KWH = 1000
-# Leistungen darunter zeigt die Integration als 0 W. Mit 1 Wh pro Impuls ist
-# kleine Leistung ohnehin erst nach vielen Minuten erkennbar; so fällt die
-# Anzeige nach dem Abschalten in absehbarer Zeit auf 0 (10 W: nach 6 min).
-CONF_MIN_POWER = "min_power"
-DEFAULT_MIN_POWER = 10
+SCAN_IDS = [*range(1, 20), SERVICE_ID]
 
 # Register der Schaltmodul-Firmware (siehe README)
 HR_CONFIG = 0          # HR0..7: ID, Invertierung, Ausgänge, Flags, Rollladen, Umschalten
@@ -103,7 +84,6 @@ FW_DIAG_BL = 0x0105
 # Busstatistik IR36..38 (gültige Rahmen, Anfragen an das Modul, gestörte Rahmen)
 FW_BUS_SW = 0x0111
 FW_BUS_BL = 0x0107
-FW_BUS_S0 = 0x0103
 IR_DIAG_COUNT_BUS = 9   # IR30..38
 BUS_RATE_WINDOW = 3600  # s: Fehlerquote über die letzte Stunde
 
@@ -127,8 +107,6 @@ FAIL_BLIND_OPTIONS = [FAIL_NOTHING, FAIL_OPEN, FAIL_CLOSE]   # Registerwert 0, 1
 
 SERVICE_TURN_ON_FOR = "turn_on_for"
 ATTR_SECONDS = "seconds"
-SERVICE_SET_METER_READING = "set_meter_reading"
-ATTR_VALUE = "value"
 
 # Ab HBW-MB-Sw v1.13 / HBW-MB-Bl v1.09: Einschaltverhalten je Kanal (HR42/43),
 # Schalten nach Maske (HR44/45), Schaltspiele (IR40..), Relais-Test (HR10n = 13)

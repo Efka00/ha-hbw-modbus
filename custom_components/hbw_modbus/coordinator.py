@@ -28,7 +28,6 @@ from .const import (
     BLIND_TICK,
     BUS_RATE_WINDOW,
     FW_BUS_BL,
-    FW_BUS_S0,
     FW_BUS_SW,
     FW_DIAG_BL,
     FW_DIAG_SW,
@@ -50,14 +49,8 @@ from .const import (
     IR_DIAG_COUNT_BUS,
     IR_INFO,
     IR_INFO_COUNT,
-    HR_COUNTS,
-    IR_COUNTS,
-    IR_MODULE_TYPE,
-    IR_PULSE,
     KIND_BLIND,
-    KIND_S0,
     KIND_SWITCH,
-    MODULE_TYPE_S0,
     OFFLINE_INTERVAL,
     OFFLINE_TIMEOUT,
     SCAN_INTERVAL,
@@ -111,14 +104,12 @@ class ModuleInfo:
 
     @property
     def has_diag(self) -> bool:
-        if self.kind == KIND_S0:
-            return True
         return self.firmware >= (FW_DIAG_SW if self.kind == KIND_SWITCH else FW_DIAG_BL)
 
     @property
     def has_bus_stats(self) -> bool:
         """Busstatistik in IR36..38."""
-        need = {KIND_SWITCH: FW_BUS_SW, KIND_BLIND: FW_BUS_BL, KIND_S0: FW_BUS_S0}[self.kind]
+        need = {KIND_SWITCH: FW_BUS_SW, KIND_BLIND: FW_BUS_BL}[self.kind]
         return self.firmware >= need
 
     @property
@@ -150,8 +141,6 @@ class ModuleInfo:
     def model(self) -> str:
         if self.kind == KIND_SWITCH:
             return f"HBW-MB-Sw ({self.channels} Kanäle)"
-        if self.kind == KIND_S0:
-            return f"HBW-MB-S0 ({self.channels} Eingänge)"
         return f"HBW-MB-Bl ({self.channels} Rollläden)"
 
 
@@ -169,9 +158,6 @@ class ModuleData:
     bus_error_rate: float | None = None   # % gestörte Rahmen in der letzten Stunde
     lost_requests: int = 0    # seit dem Start von HA: Anfragen, die das Modul nie erreicht haben
     lost_responses: int = 0   # seit dem Start von HA: Antworten, die HA nie erreicht haben
-    counts: list[int] = field(default_factory=list)     # Zählerstände (Impulse)
-    intervals: list[int] = field(default_factory=list)  # ms zwischen den letzten Impulsen
-    since: list[int] = field(default_factory=list)      # ms seit dem letzten Impuls
     # Rollläden: beim Rollladenmodul 1..4, beim Schaltmodul höchstens einer
     blinds: list[dict[str, int]] = field(default_factory=list)
     blind_par: list[list[int]] = field(default_factory=list)  # je Rollladen HR10n+2..8
@@ -207,25 +193,13 @@ class BlindMotion:
     curve: BlindCurve
 
 
-def _u32(regs: list[int], n: int) -> list[int]:
-    return [(regs[2 * i] << 16) | regs[2 * i + 1] for i in range(n)]
-
-
 async def probe_module(client: HbwModbusClient, unit: int, quick: bool = False) -> ModuleInfo:
-    """Modul am Bus erkennen: Version, Kanäle, Art (Schalt-, Rollladen- oder Zählermodul).
+    """Modul am Bus erkennen: Version, Kanäle, Art (Schalt- oder Rollladenmodul).
     quick: erste Anfrage nur einmal und kurz (Start von HA, Modul evtl. nicht da)."""
     if quick:
         ir = await client.read_registers(unit, True, IR_INFO, 4, timeout=OFFLINE_TIMEOUT, probe=True)
     else:
         ir = await client.read_registers(unit, True, IR_INFO, 4)
-    try:
-        module_type = (await client.read_registers(unit, True, IR_MODULE_TYPE, 1))[0]
-    except ModbusExceptionResponse as err:
-        if err.code != 2:
-            raise
-        module_type = 0   # ältere Firmware ohne IR7
-    if module_type == MODULE_TYPE_S0:
-        return ModuleInfo(kind=KIND_S0, firmware=ir[0], channels=ir[1], hbw_address=(ir[2] << 16) | ir[3])
     try:
         await client.read_registers(unit, False, 1, 1)   # HR1 gibt es nur beim Schaltmodul
         kind = KIND_SWITCH
@@ -267,14 +241,9 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         self.info = info
         self._writes = 0   # zählt Schaltbefehle, erkennt überholte Abfragen
         self.module_device_id: str | None = None   # Gerät des Moduls (für die Kanalgeräte)
-        # Zählermodul: höchster bekannter Zählerstand je Eingang, in HA gespeichert.
-        # Meldet das Modul weniger (Impulse seit dem letzten Speichern im Modul
-        # beim Stromausfall verloren), wird der Stand zurückgeschrieben.
-        self.known_counts: list[int] = []
         self._store = bk.module_store(hass, entry.entry_id)
         # Sicherung der Einstellungen im Modul (für den Modultausch, backup.py)
         self.backup: dict[str, Any] | None = None
-        self._s0_config: list[int] | None = None   # Zähler: HR1..2, einmal gelesen
         self._unsaved = False   # verzögertes Speichern steht noch aus
         # Notbetrieb: Einstellungen einmal lesen (ändern sich nur über HA),
         # zuletzt gesehene Auslösungen (Starts des Moduls, Anzahl) im Speicher
@@ -601,11 +570,9 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         self._writes += 1
         self.async_set_updated_data(replace(self.data, force_mask=mask, outputs=outputs))
 
-    async def async_load_counts(self) -> None:
-        """Gespeichertes laden: Zählerstände und Sicherung der Einstellungen."""
+    async def async_load_stored(self) -> None:
+        """Gespeichertes laden: Sicherung der Einstellungen, Zählerstände in HA."""
         stored = await self._store.async_load()
-        if stored and isinstance(stored.get("counts"), list):
-            self.known_counts = [int(v) for v in stored["counts"]]
         if stored and isinstance(stored.get("backup"), dict):
             self.backup = stored["backup"]
         if stored and isinstance(stored.get("fail_seen"), list) and len(stored["fail_seen"]) == 2:
@@ -619,7 +586,6 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
 
     def _stored(self) -> dict[str, Any]:
         return {
-            "counts": list(self.known_counts),
             "backup": self.backup,
             "fail_seen": self._fail_seen,
             "crc_base": self._crc_base,
@@ -632,57 +598,16 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         self._unsaved = True
         self._store.async_delay_save(lambda: stored, delay)
 
-    def _save_counts(self) -> None:
-        self._save()
-
     def _update_backup(self, data: ModuleData) -> None:
         """Sicherung fortschreiben, wenn sich eine Einstellung im Modul geändert hat."""
         new = bk.collect(
             self.info.kind, self.info.firmware, self.info.channels, data.config,
-            data.blind_par, self._s0_config, self.info.has_force, self._fail if self.info.has_fail else None,
+            data.blind_par, self.info.has_force, self._fail if self.info.has_fail else None,
             self._pwr if self.info.kind == KIND_SWITCH and self.info.has_extra else None,
         )
         if new is not None and not bk.same(new, self.backup):
             self.backup = bk.stamped(new)
             self._save(10)
-
-    async def async_set_count(self, channel: int, value: int) -> None:
-        """Zählerstand eines Eingangs (1..N) setzen, auch nach unten."""
-        await self.client.write_registers(
-            self.unit, HR_COUNTS + 2 * (channel - 1), [value >> 16, value & 0xFFFF], retry=True
-        )
-        self._set_known(channel - 1, value)
-        if self.data is not None and len(self.data.counts) >= channel:
-            counts = list(self.data.counts)
-            counts[channel - 1] = value
-            self.async_set_updated_data(replace(self.data, counts=counts))
-
-    def _set_known(self, index: int, value: int) -> None:
-        while len(self.known_counts) <= index:
-            self.known_counts.append(0)
-        self.known_counts[index] = value
-        self._save_counts()
-
-    async def _check_counts(self, data: ModuleData) -> None:
-        changed = False
-        for i, value in enumerate(data.counts):
-            known = self.known_counts[i] if i < len(self.known_counts) else 0
-            if value < known:
-                _LOGGER.warning(
-                    "%s: Eingang %d meldet %d statt %d (Neustart?), Zählerstand wird zurückgeschrieben",
-                    self.name, i + 1, value, known,
-                )
-                await self.client.write_registers(
-                    self.unit, HR_COUNTS + 2 * i, [known >> 16, known & 0xFFFF], retry=True
-                )
-                data.counts[i] = known
-            elif value > known:
-                while len(self.known_counts) <= i:
-                    self.known_counts.append(0)
-                self.known_counts[i] = value
-                changed = True
-        if changed:
-            self._save_counts()
 
     def _bus_update(self, crc: int, diag: list[int], sent: int, timeouts: int) -> None:
         """Busstatistik fortschreiben. Zwischen zwei Abfragen hat HA `sent` Anfragen
@@ -893,15 +818,6 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
             elif info[1] != self.info.channels or ((info[2] << 16) | info[3]) != self.info.hbw_address:
                 self._module_changed("anderes Modul unter dieser ID")
             data = ModuleData(info=info)
-            if self.info.kind == KIND_S0:
-                n = self.info.channels
-                data.counts = _u32(await self.client.read_registers(self.unit, True, IR_COUNTS, 2 * n), n)
-                pulse = await self.client.read_registers(self.unit, True, IR_PULSE, 4 * n)
-                data.intervals = _u32(pulse[: 2 * n], n)
-                data.since = _u32(pulse[2 * n :], n)
-                await self._check_counts(data)
-                if self._s0_config is None:
-                    self._s0_config = await self.client.read_registers(self.unit, False, 1, 2)
             if self.info.kind == KIND_SWITCH:
                 await self._read_outputs(data)
                 if data.lock_mask:

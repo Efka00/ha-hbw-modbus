@@ -7,9 +7,9 @@ zwei Knöpfe.
 * „Neues Modul suchen“: eine Anfrage an die Service-ID 247. Unter ihr meldet
   sich ein frisch geflashter Nano (oder ein Modul, dessen Taster beim
   Einschalten gedrückt war).
-* „Bus durchsuchen“: die vergebenen IDs 1–19 (Schalt-/Rollladenmodule),
-  21–29 (Zähler) und 247, außer denen, die in HA schon eingerichtet sind.
-  Je freie ID höchstens 0,3 s, zusammen höchstens etwa 10 s.
+* „Bus durchsuchen“: die vergebenen IDs 1–19 (Schalt-/Rollladenmodule) und
+  247, außer denen, die in HA schon eingerichtet sind. Je freie ID höchstens
+  0,3 s, zusammen höchstens etwa 6 s.
 
 Gefundene Module erscheinen in HA als „Neues Gerät gefunden“ und werden erst
 nach Rückfrage eingerichtet. Einem Modul mit ID 247 wird dabei eine ID

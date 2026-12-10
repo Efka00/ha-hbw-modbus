@@ -16,7 +16,7 @@
           "host": "Gateway (IP oder Name)",
           "port": "Port",
           "device_address": "Modbus-ID",
-          "name": "Name (leer = HBWMB_A + Modbus-ID, Zähler ab ID 21: HBWMB_S01 …)"
+          "name": "Name (leer = HBWMB_A + Modbus-ID)"
         }
       },
       "bus": {
@@ -40,10 +40,10 @@
       },
       "assign_id": {
         "title": "Neues Modul: ID vergeben",
-        "description": "{model}, Firmware {firmware}, HBW-Adresse {hbw_address}, meldet sich noch unter der Service-ID 247. Die neue ID wird ins Modul geschrieben und dort gespeichert. Vorgeschlagen ist die nächste freie ID (Schalt-/Rollladenmodule 1–19, Zähler 21–29).",
+        "description": "{model}, Firmware {firmware}, HBW-Adresse {hbw_address}, meldet sich noch unter der Service-ID 247. Die neue ID wird ins Modul geschrieben und dort gespeichert. Vorgeschlagen ist die nächste freie ID (1–19).",
         "data": {
           "device_address": "Neue Modbus-ID",
-          "name": "Name (leer = HBWMB_A + Modbus-ID, Zähler: HBWMB_S01 …)"
+          "name": "Name (leer = HBWMB_A + Modbus-ID)"
         }
       },
       "new_or_replace": {
@@ -56,7 +56,7 @@
       },
       "replace": {
         "title": "Als Ersatz einsetzen",
-        "description": "HA schreibt die gesicherten Einstellungen des ausgefallenen Moduls ins neue ({model}, Firmware {firmware}): Invertierung, Einschaltverhalten, Rollladen-Kanäle, „Dauer ein“, Fahrzeiten und Einlernwerte, beim Zähler Entprellzeit und Speicherintervall. Danach bekommt es die alte ID. Der Eintrag in HA bleibt derselbe, mit allen Entitäten, Namen und Automationen.",
+        "description": "HA schreibt die gesicherten Einstellungen des ausgefallenen Moduls ins neue ({model}, Firmware {firmware}): Invertierung, Einschaltverhalten, Rollladen-Kanäle, „Dauer ein“, Fahrzeiten und Einlernwerte, Notbetrieb. Danach bekommt es die alte ID. Der Eintrag in HA bleibt derselbe, mit allen Entitäten, Namen und Automationen.",
         "data": {
           "replace_entry": "Ausgefallenes Modul"
         }
@@ -76,7 +76,7 @@
       "id_in_use": "Unter dieser ID antwortet am Bus schon ein Gerät.",
       "no_answer": "Das Modul hat auf das Schreiben der ID nicht geantwortet. Hängt es noch am Bus?",
       "assign_failed": "Die ID wurde geschrieben, das Modul antwortet aber nicht unter der neuen ID.",
-      "id_range": "Schalt- und Rollladenmodule bekommen die IDs 1–19, Zähler 21–29.",
+      "id_range": "Schalt- und Rollladenmodule bekommen die IDs 1–19.",
       "firmware_older": "Die Firmware des neuen Moduls ({firmware}) ist älter als die des alten ({old_firmware}). Erst die aktuelle Firmware flashen.",
       "restore_failed": "Diese Einstellungen hat das neue Modul nicht übernommen: {registers}. Die ID wurde nicht geändert.",
       "gateway_unreachable": "Unter dieser Adresse ist kein Gateway erreichbar.",
@@ -135,12 +135,6 @@
       },
       "supply_voltage": {
         "name": "Betriebsspannung"
-      },
-      "energy": {
-        "name": "Zählerstand"
-      },
-      "power": {
-        "name": "Leistung"
       },
       "search_status": {
         "name": "Suche",
@@ -394,31 +388,13 @@
           "description": "Einschaltdauer, 1–65535 s"
         }
       }
-    },
-    "set_meter_reading": {
-      "name": "Zählerstand setzen",
-      "description": "Zählerstand eines S0-Eingangs in kWh setzen, z. B. auf den Stand des echten Zählers. Wird sofort im Modul gespeichert.",
-      "fields": {
-        "value": {
-          "name": "Zählerstand",
-          "description": "Neuer Zählerstand in kWh"
-        }
-      }
     }
   },
   "options": {
     "step": {
-      "init": {
-        "title": "Zählermodul",
-        "description": "Gilt für alle Eingänge. Impulse pro kWh stehen auf dem Zähler (z. B. 1000 imp/kWh). Leistungen unter der Mindestleistung zeigt HA als 0 W: Mit 1 Wh pro Impuls ist kleine Leistung erst nach vielen Minuten erkennbar; bei 10 W fällt die Anzeige 6 min nach dem letzten Impuls auf 0. Der Zählerstand zählt immer alles.",
-        "data": {
-          "pulses_per_kwh": "Impulse pro kWh",
-          "min_power": "Mindestleistung (0 = aus)"
-        }
-      },
       "firmware": {
         "title": "Firmware hochladen",
-        "description": "HEX-Datei einer Modul-Firmware (HBW-MB-Sw ab v1.13, Bl ab v1.09, S0 ab v1.04). HA erkennt an der Kennung in der Datei, zu welchen Modulen sie passt, und speichert je Modulart eine Datei. Installiert wird danach an jedem Modul über die Firmware-Anzeige (Einstellungen → Updates) oder am Bus-Gerät mit „Alle Module aktualisieren“.",
+        "description": "HEX-Datei einer Modul-Firmware (HBW-MB-Sw ab v1.13, Bl ab v1.09). HA erkennt an der Kennung in der Datei, zu welchen Modulen sie passt, und speichert je Modulart eine Datei. Installiert wird danach an jedem Modul über die Firmware-Anzeige (Einstellungen → Updates) oder am Bus-Gerät mit „Alle Module aktualisieren“.",
         "data": {
           "firmware_file": "Firmware-Datei (.hex)"
         }

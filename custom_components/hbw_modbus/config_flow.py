@@ -29,17 +29,12 @@ from .client import ModbusConnectionError, ModbusError
 from .const import (
     CONF_DEVICE_ADDRESS,
     CONF_KIND,
-    CONF_MIN_POWER,
-    CONF_PULSES_PER_KWH,
-    DEFAULT_MIN_POWER,
     DEFAULT_PORT,
-    DEFAULT_PULSES_PER_KWH,
     DOMAIN,
     HR_CONFIG,
     ID_RANGES,
     IR_INFO,
     KIND_BUS,
-    KIND_S0,
     SEARCH_TIMEOUT,
     SERVICE_ID,
 )
@@ -88,8 +83,8 @@ class HbwModbusConfigFlow(ConfigFlow, domain=DOMAIN):
     @classmethod
     @callback
     def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
-        """Optionen: Zählermodule (Impulse pro kWh), Bus-Gerät (Firmware hochladen)."""
-        return config_entry.data.get(CONF_KIND) in (KIND_S0, KIND_BUS)
+        """Optionen nur am Bus-Gerät (Firmware hochladen)."""
+        return config_entry.data.get(CONF_KIND) == KIND_BUS
 
     def _default_host(self) -> str:
         for entry in self._async_current_entries(include_ignore=False):
@@ -450,38 +445,10 @@ class HbwModbusConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HbwOptionsFlow(OptionsFlow):
-    """Zählermodul: Impulse pro kWh und Mindestleistung (gelten für alle Eingänge).
-    Bus-Gerät: Firmware für die Module hochladen (firmware.py)."""
+    """Bus-Gerät: Firmware für die Module hochladen (firmware.py)."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if self.config_entry.data.get(CONF_KIND) == KIND_BUS:
-            return await self.async_step_firmware()
-        if user_input is not None:
-            return self.async_create_entry(
-                data={
-                    **self.config_entry.options,   # andere Optionen (Typ je Kanal) behalten
-                    CONF_PULSES_PER_KWH: int(user_input[CONF_PULSES_PER_KWH]),
-                    CONF_MIN_POWER: int(user_input[CONF_MIN_POWER]),
-                }
-            )
-        opts = self.config_entry.options
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_PULSES_PER_KWH, default=opts.get(CONF_PULSES_PER_KWH, DEFAULT_PULSES_PER_KWH)
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=1, max=100000, mode=selector.NumberSelectorMode.BOX)
-                ),
-                vol.Required(
-                    CONF_MIN_POWER, default=opts.get(CONF_MIN_POWER, DEFAULT_MIN_POWER)
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=0, max=1000, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="W"
-                    )
-                ),
-            }
-        )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return await self.async_step_firmware()
 
     async def async_step_firmware(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """HEX-Datei hochladen; sie steht danach allen passenden Modulen zur Verfügung."""

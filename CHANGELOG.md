@@ -2,6 +2,14 @@
 
 Neueste zuerst. Nach jedem Update Home Assistant neu starten.
 
+## Unveröffentlicht
+
+- **Zählermodul HBW-MB-S0 entfernt:** Es wird nicht gebaut, S0-Zähler laufen
+  über ESPHome. Weg sind die Zähler-Entitäten, „Konfigurieren“ (Impulse pro
+  kWh) am Modul, die Aktion `hbw_modbus.set_meter_reading` und die IDs
+  21–29. „Bus durchsuchen“ fragt dadurch nur noch die IDs 1–19 und 247 ab,
+  die Erkennung eines Moduls braucht eine Anfrage weniger (kein IR7 mehr).
+
 ## v1.1.0 (2026-12-10)
 
 - **Firmware-Update über den Bus:** am Bus-Gerät „Konfigurieren“ → HEX-Datei
