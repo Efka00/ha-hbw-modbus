@@ -316,6 +316,11 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
         self.blind_locks: dict[int, Any] = {}
         # Starts des Moduls zuletzt gesehen (IR32): Neustarts melden
         self._boots_seen: int | None = None
+        # Firmware-Update läuft (firmware.py): keine Abfragen, keine Ausfallmeldung
+        self.firmware_updating = False
+
+    def module_changed(self, why: str) -> None:
+        self._module_changed(why)
 
     def _module_changed(self, why: str) -> None:
         """Modul hat sich geändert (Firmware, Kanäle, Rollladen): Eintrag neu laden,
@@ -867,6 +872,10 @@ class HbwCoordinator(DataUpdateCoordinator[ModuleData]):
             await self.client.write_register(self.unit, 10 * n + HR_BLIND_CMD, BLIND_CMD_TEST)
 
     async def _async_update_data(self) -> ModuleData:
+        if self.firmware_updating:
+            if self.data is None:
+                raise UpdateFailed("Firmware-Update läuft")
+            return self.data
         writes = self._writes
         try:
             count = IR_INFO_COUNT_BL if self.info.kind == KIND_BLIND else IR_INFO_COUNT

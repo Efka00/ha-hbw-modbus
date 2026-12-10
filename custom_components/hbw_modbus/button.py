@@ -14,6 +14,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .client import ModbusError
 from .const import DOMAIN
 from .coordinator import HbwCoordinator
+from .firmware import FirmwareError, async_flash, async_load, available
 from .discovery import HbwBus
 from .entity import HbwEntity
 
@@ -31,6 +32,7 @@ async def async_setup_entry(
                 HbwSearchButton(runtime, "search_new", False),
                 HbwSearchButton(runtime, "scan_bus", True),
                 HbwCrcResetAllButton(runtime),
+                HbwUpdateAllButton(runtime),
             ]
         )
         return
@@ -142,3 +144,31 @@ class HbwRelayTestButton(HbwEntity, ButtonEntity):
             await c.async_relay_test(blinds)
         except ModbusError as err:
             raise HomeAssistantError(f"Relais-Test: {err} (fährt ein Rollladen?)") from err
+
+
+class HbwUpdateAllButton(ButtonEntity):
+    """Am Bus-Gerät: alle Module, für die eine neuere Firmware hochgeladen
+    ist, nacheinander aktualisieren."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "update_all"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, bus: HbwBus) -> None:
+        self._bus = bus
+        self._attr_unique_id = f"{bus.entry.unique_id}_update_all"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, bus.entry.unique_id)})
+
+    async def async_press(self) -> None:
+        await async_load(self.hass)
+        failed: list[str] = []
+        for c in bus_coordinators(self.hass, self._bus.host, self._bus.port):
+            fw = available(self.hass, c.info.kind, c.info.channels)
+            if fw is None or fw.version <= c.info.firmware:
+                continue
+            try:
+                await async_flash(c, fw)
+            except (FirmwareError, ModbusError) as err:
+                failed.append(f"{c.config_entry.title if c.config_entry else c.name}: {err}")
+        if failed:
+            raise HomeAssistantError("; ".join(failed))

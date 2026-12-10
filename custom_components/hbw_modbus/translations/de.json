@@ -276,6 +276,9 @@
       },
       "relay_test_all": {
         "name": "Relais-Test aller Rollläden"
+      },
+      "update_all": {
+        "name": "Alle Module aktualisieren"
       }
     },
     "switch": {
@@ -374,6 +377,11 @@
           "on": "Ein"
         }
       }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
     }
   },
   "services": {
@@ -407,7 +415,20 @@
           "pulses_per_kwh": "Impulse pro kWh",
           "min_power": "Mindestleistung (0 = aus)"
         }
+      },
+      "firmware": {
+        "title": "Firmware hochladen",
+        "description": "HEX-Datei einer Modul-Firmware (HBW-MB-Sw ab v1.13, Bl ab v1.09, S0 ab v1.04). HA erkennt an der Kennung in der Datei, zu welchen Modulen sie passt, und speichert je Modulart eine Datei. Installiert wird danach an jedem Modul über die Firmware-Anzeige (Einstellungen → Updates) oder am Bus-Gerät mit „Alle Module aktualisieren“.",
+        "data": {
+          "firmware_file": "Firmware-Datei (.hex)"
+        }
       }
+    },
+    "error": {
+      "invalid_firmware": "Die Datei passt nicht: {error}"
+    },
+    "abort": {
+      "firmware_saved": "Gespeichert: {label}. Passende Module an diesem Gateway: {modules}. Installieren über die Firmware-Anzeige der Module oder „Alle Module aktualisieren“."
     }
   },
   "issues": {

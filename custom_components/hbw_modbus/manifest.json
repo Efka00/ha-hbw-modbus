@@ -1,12 +1,17 @@
 {
   "domain": "hbw_modbus",
   "name": "HBW Modbus",
-  "codeowners": ["@Efka00"],
+  "codeowners": [
+    "@Efka00"
+  ],
   "config_flow": true,
+  "dependencies": [
+    "file_upload"
+  ],
   "documentation": "https://github.com/Efka00/ha-hbw-modbus",
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Efka00/ha-hbw-modbus/issues",
   "requirements": [],
-  "version": "1.0.1"
+  "version": "1.1.0"
 }

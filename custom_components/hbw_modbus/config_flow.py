@@ -19,9 +19,11 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
+from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.helpers import selector
 
 from . import acquire_client, release_client
+from . import firmware
 from .backup import module_store, restore
 from .client import ModbusConnectionError, ModbusError
 from .const import (
@@ -58,6 +60,7 @@ from .entity import module_name
 from .move import async_move_gateway, bus_title, gateway_entries
 
 CONF_REPLACE = "replace_entry"
+CONF_FIRMWARE_FILE = "firmware_file"
 
 def _id_selector(kind: str) -> selector.NumberSelector:
     ids = ID_RANGES[kind]
@@ -85,8 +88,8 @@ class HbwModbusConfigFlow(ConfigFlow, domain=DOMAIN):
     @classmethod
     @callback
     def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
-        """Optionen gibt es nur für Zählermodule (Impulse pro kWh)."""
-        return config_entry.data.get(CONF_KIND) == KIND_S0
+        """Optionen: Zählermodule (Impulse pro kWh), Bus-Gerät (Firmware hochladen)."""
+        return config_entry.data.get(CONF_KIND) in (KIND_S0, KIND_BUS)
 
     def _default_host(self) -> str:
         for entry in self._async_current_entries(include_ignore=False):
@@ -447,9 +450,12 @@ class HbwModbusConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HbwOptionsFlow(OptionsFlow):
-    """Zählermodul: Impulse pro kWh und Mindestleistung (gelten für alle Eingänge)."""
+    """Zählermodul: Impulse pro kWh und Mindestleistung (gelten für alle Eingänge).
+    Bus-Gerät: Firmware für die Module hochladen (firmware.py)."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if self.config_entry.data.get(CONF_KIND) == KIND_BUS:
+            return await self.async_step_firmware()
         if user_input is not None:
             return self.async_create_entry(
                 data={
@@ -476,3 +482,40 @@ class HbwOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)
+
+    async def async_step_firmware(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """HEX-Datei hochladen; sie steht danach allen passenden Modulen zur Verfügung."""
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            file_id = user_input[CONF_FIRMWARE_FILE]
+
+            def _read() -> str:
+                with process_uploaded_file(self.hass, file_id) as path:
+                    return path.read_text(errors="replace")
+
+            try:
+                fw = await firmware.async_store(self.hass, await self.hass.async_add_executor_job(_read))
+            except firmware.FirmwareError as err:
+                errors["base"] = "invalid_firmware"
+                placeholders["error"] = str(err)
+            else:
+                entry = self.config_entry
+                names = sorted(
+                    e.title
+                    for e in self.hass.config_entries.async_entries(DOMAIN)
+                    if (c := getattr(getattr(e, "runtime_data", None), "coordinator", None)) is not None
+                    and c.client.host == entry.data[CONF_HOST]
+                    and c.client.port == entry.data[CONF_PORT]
+                    and (c.info.kind, c.info.channels) == (fw.kind, fw.channels)
+                )
+                return self.async_abort(
+                    reason="firmware_saved",
+                    description_placeholders={"label": fw.label, "modules": ", ".join(names) or "–"},
+                )
+        schema = vol.Schema(
+            {vol.Required(CONF_FIRMWARE_FILE): selector.FileSelector(selector.FileSelectorConfig(accept=".hex"))}
+        )
+        return self.async_show_form(
+            step_id="firmware", data_schema=schema, errors=errors, description_placeholders=placeholders
+        )

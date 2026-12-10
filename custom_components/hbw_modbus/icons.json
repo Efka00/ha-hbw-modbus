@@ -21,6 +21,9 @@
       },
       "relay_test_all": {
         "default": "mdi:electric-switch"
+      },
+      "update_all": {
+        "default": "mdi:update"
       }
     },
     "sensor": {

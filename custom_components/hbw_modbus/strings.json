@@ -276,6 +276,9 @@
       },
       "relay_test_all": {
         "name": "Relay test of all blinds"
+      },
+      "update_all": {
+        "name": "Update all modules"
       }
     },
     "switch": {
@@ -374,6 +377,11 @@
           "on": "On"
         }
       }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
     }
   },
   "services": {
@@ -407,7 +415,20 @@
           "pulses_per_kwh": "Pulses per kWh",
           "min_power": "Minimum power (0 = off)"
         }
+      },
+      "firmware": {
+        "title": "Upload firmware",
+        "description": "HEX file of a module firmware (HBW-MB-Sw from v1.13, Bl from v1.09, S0 from v1.04). HA recognises from the identifier in the file which modules it fits and keeps one file per module type. Install it afterwards on each module via its firmware update entity (Settings → Updates) or on the bus device with “Update all modules”.",
+        "data": {
+          "firmware_file": "Firmware file (.hex)"
+        }
       }
+    },
+    "error": {
+      "invalid_firmware": "The file does not fit: {error}"
+    },
+    "abort": {
+      "firmware_saved": "Saved: {label}. Matching modules on this gateway: {modules}. Install via the modules' firmware update entities or “Update all modules”."
     }
   },
   "issues": {

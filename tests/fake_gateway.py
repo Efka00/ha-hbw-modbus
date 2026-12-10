@@ -11,6 +11,9 @@ Verhält sich wie die Firmware, soweit die Integration sie nutzt:
   unbekannte Register.
 * Ab Sw v1.13 / Bl v1.09: HR42/43 Einschaltverhalten, HR44/45 Schalten nach
   Maske, IR40.. Schaltspiele, HR10n = 13 Relais-Test.
+* Bus-Bootloader (HBW-MB-Boot): HR B300 = 1 springt hinein, dann nur noch
+  B000 (Info), B100 (Seite), B200 (fertig, CRC), B300; die neue Version kommt
+  aus der Kennung im geschriebenen Flash.
 * HR0 schreiben vergibt eine neue ID: Das Modul antwortet noch unter der
   alten und hört danach auf die neue (wie unter der Service-ID 247).
 
@@ -21,6 +24,7 @@ mit anderer Transaktions-ID an den Client.
 from __future__ import annotations
 
 import asyncio
+import re
 import struct
 from dataclasses import dataclass, field
 
@@ -75,6 +79,13 @@ class FakeModule:
     fail_count: int = 0           # IR39
     crc: int = 0                  # IR5 CRC-Fehler seit dem Start
     relays: list[int] = field(default_factory=lambda: [0] * 16)   # IR40.. Schaltspiele
+    bootloader: bool = True       # Bus-Bootloader vorhanden (ISP-umgerüstet)
+    busy: bool = False            # Rollladen fährt: Sprung in den Bootloader abgelehnt
+    in_boot: bool = False
+    enter_boot: bool = False      # nach der Antwort in den Bootloader
+    flash: bytearray = field(default_factory=lambda: bytearray(b"\xff" * 0x7780))
+    pages_written: int = 0
+    fail_page: int | None = None  # diese Seite bleibt ohne Antwort (Abbruch testen)
 
     diag_from = 0x0108
     bus_from = 0x0111
@@ -157,6 +168,61 @@ class FakeModule:
             self.fail_min = v
             return True
         return self.write_blind_hr(a, v) if a >= 10 else False
+
+    # ------------------------------------------------------------ Bootloader
+
+    @staticmethod
+    def _crc(data: bytes) -> int:
+        crc = 0xFFFF
+        for b in data:
+            crc ^= b
+            for _ in range(8):
+                crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+        return crc
+
+    def boot_handle(self, pdu: bytes) -> bytes | None:
+        """Telegramm an den Bootloader; None = keine Antwort (wie für HA)."""
+        fc = pdu[0]
+        a, x = struct.unpack(">HH", pdu[1:5])
+        if fc == 3 and a == 0xB000 and x == 8:
+            return bytes([3, 16]) + struct.pack(">8H", 0x4842, 0x0100, 128, 239, 0, 0, 0, int(self.pages_written > 0))
+        if fc == 6 and a == 0xB300:
+            if x == 2:
+                self.in_boot = False
+            return pdu[:5]
+        if fc != 16:
+            return None
+        values = struct.unpack(f">{x}H", pdu[6:6 + 2 * x])
+        if a == 0xB100 and x == 65:
+            page = values[0]
+            if page == self.fail_page:
+                self.fail_page = None
+                return None
+            self.flash[page * 128:(page + 1) * 128] = struct.pack(">64H", *values[1:])
+            self.pages_written += 1
+            return pdu[:5]
+        if a == 0xB200 and x == 2:
+            pages, crc = values
+            if self._crc(bytes(self.flash[:pages * 128])) != crc:
+                return bytes([16 | 0x80, 4])
+            m = re.search(rb"HBWMBFW:(Sw|Bl|S0):(\d+):0x([0-9A-Fa-f]{4})", bytes(self.flash))
+            if m:
+                self.firmware = int(m.group(3), 16)
+            self.in_boot = False
+            self.pages_written = 0
+            return pdu[:5]
+        return None
+
+    def boot_request(self, value: int) -> bytes:
+        """HR B300 in der Firmware (ab Sw v1.13 / Bl v1.09 / S0 v1.04)."""
+        if value != 1:
+            return bytes([6 | 0x80, 3])
+        if not (self.has_extra and self.bootloader):
+            return bytes([6 | 0x80, 2])
+        if self.busy:
+            return bytes([6 | 0x80, 6])
+        self.enter_boot = True
+        return struct.pack(">BHH", 6, 0xB300, 1)
 
     # Coils gibt es nur beim Schaltmodul
     def read_coils(self, a: int, x: int) -> int | None:
@@ -341,7 +407,7 @@ class FakeS0Module(FakeModule):
     diag_from = 0
     bus_from = 0x0103
     fail_from = 0x10000   # Zähler: kein Notbetrieb
-    extra_from = 0x10000
+    extra_from = 0x0104   # Bus-Bootloader
 
     def ir(self, a: int) -> int | None:
         if a == 7:
@@ -416,12 +482,16 @@ class FakeGateway:
                 if mod is None:
                     continue   # keine Antwort, Client läuft in den Timeout
                 mod.own += 1
-                resp = self._handle(mod, pdu)
+                resp = mod.boot_handle(pdu) if mod.in_boot else self._handle(mod, pdu)
+                if resp is None:
+                    continue   # Bootloader: keine Antwort
                 if self.inject_foreign:
                     foreign = struct.pack(">BB", 0x04, 2) + b"\x12\x34"
                     writer.write(struct.pack(">HHHB", (tid + 999) & 0xFFFF, 0, len(foreign) + 1, unit) + foreign)
                 writer.write(struct.pack(">HHHB", tid, 0, len(resp) + 1, unit) + resp)
                 await writer.drain()
+                if mod.enter_boot:
+                    mod.enter_boot, mod.in_boot = False, True
                 if mod.new_id is not None:   # neue ID gilt nach der Antwort
                     self.modules[mod.new_id] = self.modules.pop(unit)
                     mod.new_id = None
@@ -452,6 +522,8 @@ class FakeGateway:
             return pdu[:5] if mod.write_coil(a, x == 0xFF00) else exc
         if fc == 6:
             mod.writes.append((6, a, x))
+            if a == 0xB300:
+                return mod.boot_request(x)
             return pdu[:5] if mod.write_hr(a, x) else exc
         if fc == 16:
             n = pdu[5] // 2

@@ -2,6 +2,26 @@
 
 Neueste zuerst. Nach jedem Update Home Assistant neu starten.
 
+## v1.1.0 (2026-12-10)
+
+- **Firmware-Update über den Bus:** am Bus-Gerät „Konfigurieren“ → HEX-Datei
+  hochladen; HA erkennt an der Kennung, zu welchen Modulen sie passt. Update-
+  Anzeige je Modul mit Fortschritt, „Alle Module aktualisieren“ am Bus-Gerät.
+  Braucht den Bus-Bootloader (einmalig per ISP) und Firmware ab Sw v1.13,
+  Bl v1.09, S0 v1.04.
+- **Sperre je Rollladen** (z. B. Fensterputzen): Fahrbefehle aus HA werden
+  ignoriert, Stopp geht immer; hebt sich nach 4 h selbst auf.
+- **Invertiert** je Kanal und **Rollladen-Kanäle** am Schaltmodul in HA.
+- **Geschätzter Verbrauch:** Leistung je Kanal eintragen → Leistung und
+  Energie fürs Energie-Dashboard.
+- **Neustart-Meldungen:** Stromausfall im Verteiler (ab 3 Modulen eine
+  Meldung, `kind: power`), einzelne Module ohne Strom, mit Unterspannung oder
+  Watchdog (`kind: restart`). Neustart-Grund „Bootloader“.
+- Ab Firmware Sw v1.13 / Bl v1.09: **Nach Stromausfall** je Kanal (letzter
+  Zustand, aus, ein), **Sammelbefehle** (mehrere Kanäle in einem Telegramm),
+  **Schaltspiele** je Relais (in HA dauerhaft summiert), **Relais-Test** für
+  Rollläden je Rollladen und je Modul.
+
 ## v1.0.1 (2026-12-09)
 
 - Behoben: „Konfigurieren“ (Impulse pro kWh, Mindestleistung) erschien bei
