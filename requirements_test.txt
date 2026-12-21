@@ -1,2 +1,7 @@
 # Testumgebung (HA-Version passend zur Zielinstallation)
 pytest-homeassistant-custom-component==0.13.375
+# Transitive Bluetooth-Pakete festhalten: neuere habluetooth (ab 8.x/10.x)
+# hat habluetooth.util.recover_adapter nicht mehr, das Test-Plugin für
+# HA 2026.10 patcht es aber (Tests liefen am 10.12.2026 mit diesen Ständen).
+habluetooth==7.3.0
+bluetooth-auto-recovery==1.6.4
