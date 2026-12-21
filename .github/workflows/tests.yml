@@ -32,3 +32,34 @@ jobs:
         with:
           category: integration
           ignore: brands
+
+  # Release, sobald auf main eine Version in manifest.json steht, für die es
+  # noch kein Release gibt – nur wenn alle Prüfungen oben grün sind.
+  # Aus Claude-Chat-Sitzungen lassen sich weder Releases anlegen noch Tags
+  # pushen; ein Push auf main geht. Text = Abschnitt „## vX.Y.Z (...)“ im
+  # CHANGELOG.
+  release:
+    needs: [pytest, hassfest, hacs]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release anlegen, falls die Version neu ist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(python3 -c "import json; print(json.load(open('custom_components/hbw_modbus/manifest.json'))['version'])")
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            echo "Release v$ver gibt es schon – nichts zu tun."
+            exit 0
+          fi
+          awk -v kopf="## v$ver " 'index($0,kopf)==1{f=1;next} f&&/^## /{exit} f' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::Kein Abschnitt „## v$ver (...)“ im CHANGELOG"
+            exit 1
+          fi
+          cat notes.md
+          gh release create "v$ver" --title "v$ver" \
+            --target "$GITHUB_SHA" --notes-file notes.md

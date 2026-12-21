@@ -2,7 +2,7 @@
 
 Neueste zuerst. Nach jedem Update Home Assistant neu starten.
 
-## Unveröffentlicht
+## v1.2.0 (2026-12-21)
 
 - **Symbol in Orange:** Hintergrund orange statt blau, die obere Busleitung
   rot statt gelb (Gelb ging auf Orange unter).
