@@ -4,6 +4,8 @@ Neueste zuerst. Nach jedem Update Home Assistant neu starten.
 
 ## Unveröffentlicht
 
+- **Symbol in Orange:** Hintergrund orange statt blau, die obere Busleitung
+  rot statt gelb (Gelb ging auf Orange unter).
 - **Zählermodul HBW-MB-S0 entfernt:** Es wird nicht gebaut, S0-Zähler laufen
   über ESPHome. Weg sind die Zähler-Entitäten, „Konfigurieren“ (Impulse pro
   kWh) am Modul, die Aktion `hbw_modbus.set_meter_reading` und die IDs
